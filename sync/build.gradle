@@ -1,0 +1,20 @@
+plugins { alias(libs.plugins.library) }
+android {
+    namespace = 'cn.songyixia.sync'
+    compileSdk = libs.versions.sdk.get().toInteger()
+    defaultConfig { minSdk = 26 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.assets.srcDir(rootProject.file('contracts/v1'))
+        test.resources.srcDir(rootProject.file('contracts/v1'))
+    }
+}
+dependencies {
+    implementation project(':core')
+    implementation libs.gson
+    implementation libs.wearable
+    testImplementation libs.junit
+}

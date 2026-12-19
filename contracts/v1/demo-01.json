@@ -1,0 +1,136 @@
+{
+  "events": [
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e01",
+      "seq": 1,
+      "rev": 1,
+      "type": "WALK_STARTED",
+      "atMs": 1797646800000,
+      "payload": {
+        "elapsedSec": 0,
+        "remainingSec": 480,
+        "scene": "CLASS_BREAK",
+        "origin": "study",
+        "budgetSec": 480,
+        "reserveSec": 120,
+        "deadlineMs": 1797647280000
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e02",
+      "seq": 2,
+      "rev": 1,
+      "type": "LANDMARK_CONFIRMED",
+      "atMs": 1797646960000,
+      "payload": {
+        "elapsedSec": 160,
+        "remainingSec": 320,
+        "point": "court",
+        "canContinue": true
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e03",
+      "seq": 3,
+      "rev": 1,
+      "type": "STILL_HERE",
+      "atMs": 1797647020000,
+      "payload": {
+        "elapsedSec": 220,
+        "remainingSec": 260,
+        "point": "court",
+        "waitSec": 60,
+        "canContinue": false
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e04",
+      "seq": 4,
+      "rev": 1,
+      "type": "RETURN_STARTED",
+      "atMs": 1797647020000,
+      "payload": {
+        "elapsedSec": 220,
+        "remainingSec": 260,
+        "point": "court"
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e05",
+      "seq": 5,
+      "rev": 1,
+      "type": "RETURN_CONFIRMED",
+      "atMs": 1797647210000,
+      "payload": {
+        "elapsedSec": 410,
+        "remainingSec": 70,
+        "routeVersion": "demo-v1"
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e06",
+      "seq": 6,
+      "rev": 1,
+      "type": "REST_STARTED",
+      "atMs": 1797647210000,
+      "payload": {
+        "elapsedSec": 410,
+        "remainingSec": 70,
+        "durationSec": 60
+      }
+    },
+    {
+      "schema": 1,
+      "dataset": "synthetic",
+      "pairEpoch": 1,
+      "consentRev": 2,
+      "sessionId": "demo-01",
+      "eventId": "e07",
+      "seq": 7,
+      "rev": 1,
+      "type": "SESSION_ENDED",
+      "atMs": 1797647270000,
+      "payload": {
+        "elapsedSec": 470,
+        "remainingSec": 10,
+        "outcome": "CONFIRMED"
+      }
+    }
+  ],
+  "expected": {
+    "sessions": 1,
+    "segments": 2,
+    "remainingSec": 10,
+    "feedback": null
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "dataset": "synthetic",
+  "sessionId": "demo-01",
+  "order": [
+    "remainingSec",
+    "continueSec",
+    "returnSec",
+    "recommendation"
+  ],
+  "T01": [
+    [
+      320,
+      300,
+      190,
+      "CAN_CONTINUE"
+    ],
+    [
+      320,
+      380,
+      270,
+      "RETURN_NOW"
+    ]
+  ],
+  "T02": {
+    "remainingSec": [
+      480,
+      320,
+      260,
+      260,
+      70,
+      70,
+      10
+    ],
+    "afterWait": [
+      260,
+      300,
+      190,
+      "RETURN_NOW"
+    ],
+    "restSec": 60,
+    "sessions": 1,
+    "segments": 2,
+    "feedback": null
+  },
+  "T03": [
+    [
+      200,
+      300,
+      190,
+      "RETURN_NOW"
+    ],
+    [
+      140,
+      300,
+      190,
+      "INSUFFICIENT"
+    ]
+  ],
+  "T08": {
+    "remainingSec": [
+      29,
+      30,
+      69,
+      70,
+      100,
+      190
+    ],
+    "restSec": [
+      null,
+      20,
+      20,
+      60,
+      90,
+      180
+    ]
+  },
+  "T09": {
+    "travelSec": 200,
+    "preference": 0.6625
+  }
+}
