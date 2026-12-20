@@ -1,13 +1,18 @@
 package cn.songyixia.core
 
 /** One accepted action emits one event. A rejected tap never changes the stored state. */
-fun reduce(s: SessionState, action: Action, nowMs: Long, expectedVersion: Int = s.version): Transition {
+fun reduce(s: SessionState, action: Action, nowMs: Long, expectedVersion: Int = s.version): Transition =
+    reduceWithCosts(s, action, nowMs, expectedVersion, s.route)
+
+internal fun reduceWithCosts(s: SessionState, action: Action, nowMs: Long, expectedVersion: Int,
+                             costs: RouteCosts?): Transition {
     fun reject(code: ErrorCode = ErrorCode.INVALID_ACTION) = Transition(s, error = code)
     if (expectedVersion != s.version) return reject(ErrorCode.STALE)
     if (nowMs < s.lastMs) return reject(ErrorCode.CLOCK_REVERSED)
     if (s.phase == Phase.FINISHED) return reject(ErrorCode.FINISHED)
-    val d = decide(s, nowMs)
-    val next = s.copy(version = s.version + 1, lastMs = nowMs)
+    val d = decide(s, nowMs, costs)
+    val next = s.copy(version = s.version + 1, lastMs = nowMs,
+        waitSinceMs = if (action is Action.ChangeDeadline) s.waitSinceMs else null)
     fun emit(state: SessionState, type: EventType, vararg fields: Pair<String, Any>): Transition {
         val payload = mapOf(
             "elapsedSec" to (nowMs - s.startMs) / 1000,
@@ -31,13 +36,16 @@ fun reduce(s: SessionState, action: Action, nowMs: Long, expectedVersion: Int = 
         }
         is Action.Arrive -> {
             if (s.phase != Phase.OUTBOUND || action.point != s.target) return reject()
-            val arrived = next.copy(phase = Phase.AT_POINT, point = action.point)
+            val arrived = next.copy(phase = Phase.AT_POINT, point = action.point, waitSinceMs = nowMs)
             emit(arrived, EventType.LANDMARK_CONFIRMED, "point" to action.point.wire,
-                "canContinue" to (decide(arrived, nowMs).recommendation == Recommendation.CAN_CONTINUE))
+                "canContinue" to (decide(arrived, nowMs, costs).recommendation == Recommendation.CAN_CONTINUE))
         }
         Action.WaitHere -> {
             if (s.phase != Phase.AT_POINT || s.point == null) return reject()
-            emit(next, EventType.STILL_HERE, "point" to s.point.wire, "waitSec" to (nowMs - s.lastMs) / 1000,
+            val since = s.waitSinceMs ?: s.lastMs
+            val seconds = (nowMs - since) / 1000
+            emit(next.copy(waitSinceMs = since + seconds * 1000), EventType.STILL_HERE,
+                "point" to s.point.wire, "waitSec" to seconds,
                 "canContinue" to (d.recommendation == Recommendation.CAN_CONTINUE))
         }
         Action.Continue -> {
@@ -47,7 +55,7 @@ fun reduce(s: SessionState, action: Action, nowMs: Long, expectedVersion: Int = 
         }
         Action.Return -> {
             if (s.phase !in listOf(Phase.AT_POINT, Phase.OUTBOUND)) return reject()
-            emit(next.copy(phase = Phase.RETURNING, point = null), EventType.RETURN_STARTED,
+            emit(next.copy(phase = Phase.RETURNING, point = null, returnFromKnownPoint = s.point != null), EventType.RETURN_STARTED,
                 "point" to (s.point?.wire ?: "unknown"))
         }
         Action.Lost -> {

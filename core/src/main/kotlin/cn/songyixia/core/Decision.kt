@@ -15,9 +15,18 @@ data class Decision(
 )
 
 object RoutePolicy {
-    fun allowed(s: SessionState, r: RouteCosts?, nowMs: Long) =
-        r != null && nowMs < r.validUntilMs && s.routeOpen && s.canLeave &&
-            !s.declinedWalk && s.scene != Scene.BEDTIME
+    fun blockedBy(s: SessionState, r: RouteCosts?, nowMs: Long): String? = when {
+        s.scene == Scene.BEDTIME -> "BEDTIME"
+        !s.canLeave -> "CANNOT_LEAVE"
+        s.declinedWalk -> "DECLINED"
+        !s.routeOpen -> "CLOSED"
+        r == null -> "NO_ROUTE"
+        r.origin != s.origin -> "ORIGIN_MISMATCH"
+        nowMs >= r.validUntilMs -> "EXPIRED"
+        else -> null
+    }
+
+    fun allowed(s: SessionState, r: RouteCosts?, nowMs: Long) = blockedBy(s, r, nowMs) == null
 
     fun point(b: Int, point: Point, r: RouteCosts): Decision {
         val back = if (point == Point.COURT) r.returnSec else requireNotNull(r.farReturnSec)
@@ -25,9 +34,13 @@ object RoutePolicy {
             r.nextSec + r.stopSec + requireNotNull(r.farReturnSec) else null
         return when {
             b < back -> Decision(b, Recommendation.INSUFFICIENT, next, back, reason = "RETURN_EXCEEDS_BUDGET")
-            next != null && b > next -> Decision(b, Recommendation.CAN_CONTINUE, next, back)
+            next != null && b > back && b > next -> Decision(b, Recommendation.CAN_CONTINUE, next, back)
             else -> Decision(b, Recommendation.RETURN_NOW, next, back,
-                reason = if (next == null) "END_OF_ROUTE" else "NEXT_LEG_TOO_LONG")
+                reason = when {
+                    b == back -> "NO_RETURN_MARGIN"
+                    next == null -> "END_OF_ROUTE"
+                    else -> "NEXT_LEG_TOO_LONG"
+                })
         }
     }
 }
@@ -36,14 +49,23 @@ fun decide(s: SessionState, nowMs: Long, costs: RouteCosts? = s.route): Decision
     require(nowMs >= s.lastMs) { "Clock moved backwards" }
     val b = BudgetPolicy.left(s.deadlineMs, nowMs)
     val allowed = RoutePolicy.allowed(s, costs, nowMs)
-    val canWalk = s.atOrigin && allowed && costs != null &&
+    val canStart = s.phase == Phase.READY || (s.phase == Phase.RESTING &&
+        nowMs < requireNotNull(s.restUntilMs) && s.segments.none { it.activity == Activity.WALK })
+    val canWalk = canStart && s.atOrigin && allowed && costs != null &&
         b > costs.outboundSec + costs.stopSec + costs.returnSec
     return when (s.phase) {
         Phase.FINISHED -> Decision(BudgetPolicy.left(s.deadlineMs, s.lastMs), Recommendation.FINISHED)
         Phase.READY -> Decision(b, if (b == 0) Recommendation.END_ONLY else Recommendation.CHOOSE,
-            canWalk = canWalk)
-        Phase.OUTBOUND, Phase.RETURNING -> Decision(b, if (allowed && b > 0) Recommendation.ON_ROUTE
-            else Recommendation.TIMER_ONLY)
+            canWalk = canWalk, reason = when {
+                b == 0 -> "END_ONLY"
+                !s.atOrigin -> "UNKNOWN_ORIGIN"
+                canWalk -> "CHOOSE"
+                else -> RoutePolicy.blockedBy(s, costs, nowMs) ?: "ROUND_TRIP_TOO_LONG"
+            })
+        Phase.OUTBOUND, Phase.RETURNING -> {
+            val known = s.phase == Phase.OUTBOUND || s.returnFromKnownPoint
+            Decision(b, if (known && allowed && b > 0) Recommendation.ON_ROUTE else Recommendation.TIMER_ONLY)
+        }
         Phase.AT_POINT -> if (s.point == null || !allowed || costs == null ||
             (s.point == Point.SHADE && costs.farReturnSec == null))
             Decision(b, Recommendation.TIMER_ONLY)
@@ -51,7 +73,7 @@ fun decide(s: SessionState, nowMs: Long, costs: RouteCosts? = s.route): Decision
         Phase.HOME -> {
             val duration = RestPolicy.offer(b)
             Decision(b, if (duration == null) Recommendation.END_ONLY else Recommendation.REST_OFFER,
-                restSec = duration, canWalk = canWalk && duration != null)
+                restSec = duration)
         }
         Phase.RESTING -> Decision(b,
             if (nowMs >= minOf(s.deadlineMs, requireNotNull(s.restUntilMs))) Recommendation.AWAIT_CONFIRMATION
