@@ -48,6 +48,7 @@ class DecisionEngine(
         if (mode != HistoryMode.ENABLED || h == null) return Inputs(mode, null, route)
         if (route == null || !RoutePolicy.allowed(s, route, nowMs) ||
             s.phase !in listOf(Phase.READY, Phase.AT_POINT, Phase.RESTING, Phase.OUTBOUND) ||
+            (s.phase == Phase.READY && !s.atOrigin) ||
             (s.phase == Phase.AT_POINT && s.point == null)) return Inputs(mode, h, route)
 
         val estimates = mutableMapOf<Leg, Estimate>()
@@ -80,7 +81,15 @@ class DecisionEngine(
         return Advice(state.version, decision, choices, input.estimates, input.mode, endFirst)
     }
 
-    /** Re-read the clock and authorization at click time. Never persist adjusted costs as priors. */
+    /** A null result suspends the old plan, including its reminders, until manual review. */
+    fun recover(state: SessionState, anchor: ClockAnchor, wallMs: Long, elapsedMs: Long,
+                bootId: String): Advice? {
+        val now = anchor.restore(wallMs, elapsedMs, bootId) ?: return null
+        if (now < state.lastMs) return null
+        return advise(state, now)
+    }
+
+    /** Recheck costs at click time. Never persist adjusted costs as priors. */
     fun apply(state: SessionState, action: Action, nowMs: Long, expectedVersion: Int): Transition {
         val costs = if (action == Action.Walk || action == Action.Continue || action == Action.WaitHere ||
             action is Action.Arrive) inputs(state, nowMs).costs else state.route

@@ -17,7 +17,7 @@ object TravelEstimator {
         if (!enabled) return Estimate(referenceSec, 0, null)
         val eligible = history.filter {
             it.usable() && it.atMs < beforeMs && it.leg == leg
-        }.sortedBy { it.atMs }
+        }.sortedWith(compareBy<Observation> { it.atMs }.thenBy { it.totalSec - it.waitSec })
         val n = eligible.size
         if (n == 0) return Estimate(referenceSec, 0, null)
         val window = eligible.takeLast(20).map { it.totalSec - it.waitSec }.sorted()

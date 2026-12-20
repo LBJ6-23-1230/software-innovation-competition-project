@@ -55,7 +55,11 @@ fun decide(s: SessionState, nowMs: Long, costs: RouteCosts? = s.route): Decision
         b > costs.outboundSec + costs.stopSec + costs.returnSec
     return when (s.phase) {
         Phase.FINISHED -> Decision(BudgetPolicy.left(s.deadlineMs, s.lastMs), Recommendation.FINISHED)
-        Phase.READY -> Decision(b, if (b == 0) Recommendation.END_ONLY else Recommendation.CHOOSE,
+        Phase.READY -> Decision(b, when {
+            b == 0 -> Recommendation.END_ONLY
+            !s.atOrigin -> Recommendation.TIMER_ONLY
+            else -> Recommendation.CHOOSE
+        },
             canWalk = canWalk, reason = when {
                 b == 0 -> "END_ONLY"
                 !s.atOrigin -> "UNKNOWN_ORIGIN"
@@ -66,10 +70,14 @@ fun decide(s: SessionState, nowMs: Long, costs: RouteCosts? = s.route): Decision
             val known = s.phase == Phase.OUTBOUND || s.returnFromKnownPoint
             Decision(b, if (known && allowed && b > 0) Recommendation.ON_ROUTE else Recommendation.TIMER_ONLY)
         }
-        Phase.AT_POINT -> if (s.point == null || !allowed || costs == null ||
-            (s.point == Point.SHADE && costs.farReturnSec == null))
-            Decision(b, Recommendation.TIMER_ONLY)
-        else RoutePolicy.point(b, s.point, costs)
+        Phase.AT_POINT -> when {
+            s.point == null -> Decision(b, Recommendation.TIMER_ONLY, reason = "UNKNOWN_POINT")
+            !allowed || costs == null -> Decision(b, Recommendation.TIMER_ONLY,
+                reason = RoutePolicy.blockedBy(s, costs, nowMs) ?: "NO_ROUTE")
+            s.point == Point.SHADE && costs.farReturnSec == null ->
+                Decision(b, Recommendation.TIMER_ONLY, reason = "MISSING_LEG")
+            else -> RoutePolicy.point(b, s.point, costs)
+        }
         Phase.HOME -> {
             val duration = RestPolicy.offer(b)
             Decision(b, if (duration == null) Recommendation.END_ONLY else Recommendation.REST_OFFER,
