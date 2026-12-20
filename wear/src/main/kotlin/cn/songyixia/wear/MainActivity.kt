@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -84,26 +85,6 @@ private fun Orbit(progress: Float, accent: Color) {
 }
 
 @Composable
-private fun Sunrise() {
-    Canvas(Modifier.size(48.dp, 23.dp)) {
-        val w = size.width
-        val h = size.height
-        drawCircle(sun, h * .42f, Offset(w * .56f, h * .48f))
-        val hills = Path().apply {
-            moveTo(0f, h * .55f)
-            cubicTo(w * .4f, h * .24f, w * .50f, h * 1.21f, w, h * .46f)
-            lineTo(w, h)
-            lineTo(0f, h)
-        }
-        drawPath(hills, night)
-        drawPath(Path().apply {
-            moveTo(0f, h * .69f)
-            cubicTo(w * .4f, h * .38f, w * .50f, h * 1.35f, w, h * .60f)
-        }, mint, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
-    }
-}
-
-@Composable
 private fun compact() = LocalConfiguration.current.screenHeightDp <= 202 || LocalDensity.current.fontScale > 1.15f
 
 @Composable
@@ -141,13 +122,12 @@ fun WatchApp(scenario: Scenario) {
             Screen.HOME -> Face(screen) {
                 if (compact()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Sunrise()
-                        Line(stringResource(R.string.app_name), 17, Color.White, true)
+                        Image(painterResource(R.drawable.brand), null, Modifier.size(25.dp))
+                        Line(stringResource(R.string.app_name), 16, Color.White, true)
                     }
                 } else {
-                    Sunrise()
-                    Line(stringResource(R.string.app_name), 21, Color.White, true)
-                    Spacer(Modifier.height(1.dp))
+                    Image(painterResource(R.drawable.brand), null, Modifier.size(32.dp))
+                    Line(stringResource(R.string.app_name), 19, Color.White, true)
                 }
                 Pill("原地静休") { once { screen = Screen.LENGTH } }
                 Pill("课间演示", panel) { once { index = 0; screen = Screen.DEMO } }

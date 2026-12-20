@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -132,13 +134,15 @@ private fun MobileApp(scenario: Scenario) {
         Column(Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(20.dp, 15.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                val narrow = LocalWindowInfo.current.containerSize.width <
+                    with(LocalDensity.current) { 300.dp.toPx() * fontScale }
                 Image(painterResource(R.drawable.brand), null, Modifier.size(33.dp))
                 Spacer(Modifier.width(9.dp))
-                Label(if (tab == 0) stringResource(R.string.app_name) else tabs[tab], size = 23, bold = true)
+                Label(if (tab == 0) stringResource(R.string.app_name) else tabs[tab], size = if (narrow) 20 else 23, bold = true)
                 Spacer(Modifier.weight(1f))
                 Icon(Symbol.WATCH, muted, 18)
                 Spacer(Modifier.width(5.dp))
-                Label("本地演示 · 未连接", size = 12, color = muted)
+                Label(if (narrow) "本地演示\n未连接" else "本地演示 · 未连接", size = 12, color = muted)
             }
             key(tab) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -199,7 +203,7 @@ private fun Today(sample: Snapshot, total: Int, advance: () -> Unit, full: () ->
         Daylight(Modifier.matchParentSize())
         Column(Modifier.fillMaxWidth().heightIn(min = 226.dp).padding(start = 21.dp, top = 20.dp, bottom = 92.dp)) {
             Label(caption, size = 14, color = pine, bold = true)
-            Label(clock(remaining), size = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 38 else 49, color = pine, bold = true)
+            Label(clock(remaining), size = if (LocalDensity.current.fontScale > 1.2f) 38 else 49, color = pine, bold = true)
             Label("${stamp(s.startMs)} 开始  ·  ${stamp(s.deadlineMs)} 截止", size = 13, color = pine)
         }
     }

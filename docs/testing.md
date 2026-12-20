@@ -23,7 +23,7 @@
 
 ## 本次交付
 
-### 返晴双端检查 · 2026-12-20
+### 青禾心伴双端检查 · 2026-12-20
 
 - `./gradlew --offline --rerun-tasks --no-build-cache verifyTeam :core:replayTravel :mobile:lintDebug :wear:lintDebug :sync:lintDebug`。分模块读取 JUnit XML 和 Lint 报告，另查两端调试 APK。core 48、wear 6、mobile 3、sync 9，合计 66 项，失败、错误、跳过均为 0。三个 Android 模块的 Debug Lint 均无问题。
 - 手表原地静休用同一次开机的 elapsedRealtime 计算剩余时长。选 20 秒，退到桌面后再返回，应保留已过时间。到时等候确认，不会触发提醒或写入历史。三个时长与课间演示相互独立。

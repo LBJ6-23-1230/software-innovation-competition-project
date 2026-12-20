@@ -5,5 +5,5 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }
 }
-rootProject.name = 'FanQing'
+rootProject.name = 'QingHeXinBan'
 include ':core', ':sync', ':mobile', ':wear'
