@@ -4,11 +4,13 @@
 
 **新成员先看 [各角色上传步骤](CONTRIBUTING.md)** · [架构说明](docs/architecture.md) · [事件契约](contracts/v1/README.md) · [验收与测试](docs/testing.md)
 
+**共享决策接入** · [手表、手机接入示例与状态图](docs/architecture.md#共享决策接入) · [模型说明与回放结果](docs/model.md) · [联调检查与回退](docs/testing.md#本次交付)
+
 ## 去哪里改、往哪里交
 
 | 角色 | 个人工作分支 | 负责目录 | 下一项交付 |
 |---|---|---|---|
-| 总架构师 | [team/core](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/core) | [core](core)、[contracts/v1](contracts/v1) | 共享规则、协议、集成与回归 |
+| 总架构师 | [xzh](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/xzh) | [core](core)、[contracts/v1](contracts/v1) | 共享规则、协议、集成与回归 |
 | 手表端 | [team/wear](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/wear) | [wear](wear) | 接入真实计时、手动确认和离线快照 |
 | 手机与同步 | [team/mobile-sync](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/mobile-sync) | [mobile](mobile)、[sync](sync) | 事务入库、删除与配对联调 |
 | 验收与调研 | [team/research](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/research) | [docs/research](docs/research) | 匿名试走汇总、通信矩阵和复测结果 |
@@ -39,7 +41,7 @@ Wear OS 6 模拟器实际运行截图，合成数据，点击按钮推进时间�
 
 ## 当前边界
 
-- 共享 Kotlin 时间规则、状态机和偏好估计已实现。两端入口走固定样例，未接入实时推荐。
+- 共享 Kotlin 已接通时间规则、状态机、个人估时和偏好排序。默认关闭历史学习。两端入口走固定样例，未接入实时推荐。
 - 手机端提供四页联调入口、内存收件器和 Room 表结构起点。回放还不持久化，重启会重置。
 - 真实通信、离线持久化、后台提醒、真表佩戴体验仍需开发和验证。没有实测时请标明模拟或未验证。
 
