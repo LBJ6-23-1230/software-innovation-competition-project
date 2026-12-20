@@ -6,3 +6,15 @@ dependencies {
     testImplementation libs.junit
     testImplementation libs.gson
 }
+
+tasks.register('replayTravel', JavaExec) {
+    group = 'verification'
+    description = 'Compare fixed and personal travel times in departure order.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'cn.songyixia.core.TravelReplay'
+    def local = providers.gradleProperty('localTrips').isPresent()
+    def input = local ? rootProject.file('private/trips.csv') : file('src/test/resources/trips.csv')
+    def output = layout.buildDirectory.dir("reports/travel/${local ? 'local' : 'synthetic'}")
+    args input.absolutePath, output.get().asFile.absolutePath
+}
