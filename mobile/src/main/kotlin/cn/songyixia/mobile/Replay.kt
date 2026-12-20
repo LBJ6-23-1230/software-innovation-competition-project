@@ -21,7 +21,12 @@ class Replay(private val scenario: Scenario) {
         return snapshot(scenario.stream.getOrNull(index)?.let { peer.receive(it) })
     }
     fun load(): Snapshot = snapshot(scenario.stream.map { peer.receive(it) }.last())
-    fun redeliverHome() = snapshot(peer.receive(scenario.stream[4]))
+    fun redeliverHome(): Snapshot {
+        val home = scenario.stream.first { it.event.type == EventType.RETURN_CONFIRMED }
+        // Do not queue a future confirmation. Filling its gap would silently skip a tap.
+        if (!deleted && snapshot().count < home.event.seq) return snapshot()
+        return snapshot(peer.receive(home))
+    }
     fun delete(): Snapshot {
         peer.delete(scenario.sessionId)
         deleted = true

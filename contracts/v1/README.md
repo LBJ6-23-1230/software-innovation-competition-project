@@ -25,6 +25,8 @@
 
 对应 1 次会话、散步 410 秒和安静 60 秒。e03 的等待 60 秒已计入散步。其他动作包括拒走、未知位置、继续下一段、明确改期和退出，见 Session.kt。非法操作不递增序号。
 
+仅解码严格 JSON。RETURN_STARTED 的 point 限 court、shade 或 unknown，RETURN_CONFIRMED 的 routeVersion 不得为空白。
+
 ## 传输与错误
 
 - 模拟通道通过 FakeTransport.receive 接受单条事件，正式适配器实现 Transport.send。ACK 示例为 `{"eventId":"e05","seq":5,"status":"COMMITTED"}`。

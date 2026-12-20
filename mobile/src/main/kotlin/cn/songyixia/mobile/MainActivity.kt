@@ -1,10 +1,16 @@
 package cn.songyixia.mobile
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -13,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -20,108 +28,347 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.songyixia.core.*
 import cn.songyixia.sync.*
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val scenario = assets.open("demo-01.json").bufferedReader().use { Scenario(it.readText()) }
         setContent { MobileApp(scenario) }
     }
 }
 
-private val green = Color(0xFF104C40)
-private val lime = Color(0xFFD5F6AC)
-private val muted = Color(0xFF4B665F)
+private val pine = Color(0xFF123E38)
+private val teal = Color(0xFF166355)
+private val mint = Color(0xFFD9EFE6)
+private val paper = Color(0xFFF5F7F3)
+private val muted = Color(0xFF526D66)
+private val clay = Color(0xFF99411D)
+private val honey = Color(0xFFFFE6BF)
+private val round = RoundedCornerShape(22.dp)
+private val demoTime = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(ZoneOffset.ofHours(8))
+private fun stamp(ms: Long): String {
+    val instant = Instant.ofEpochMilli(ms)
+    return if (instant.epochSecond % 60L == 0L) demoTime.format(instant)
+        else demoTime.format(instant) + String.format(Locale.ROOT, ":%02d", instant.epochSecond % 60L)
+}
+private fun clock(seconds: Int) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+private val tabs = listOf("今天", "路线", "回顾", "设置")
+private val icons = listOf(Symbol.SUN, Symbol.PATH, Symbol.HISTORY, Symbol.SETTINGS)
 
 @Composable
-private fun Label(text: String, size: Int = 15, color: Color = green, bold: Boolean = false) =
-    BasicText(text, style = TextStyle(fontSize = size.sp, color = color, lineHeight = (size * 1.45f).sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
+private fun Label(text: String, modifier: Modifier = Modifier, size: Int = 15,
+                  color: Color = pine, bold: Boolean = false) {
+    BasicText(text, modifier, style = TextStyle(fontSize = size.sp, color = color,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontFeatureSettings = "tnum",
+        lineHeight = (size * if (size > 32) 1.13f else 1.4f).sp))
+}
 
 @Composable
-private fun Command(name: String, primary: Boolean = false, action: () -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(if (primary) green else Color.White)
-        .clickable(role = Role.Button, onClick = action).padding(15.dp), contentAlignment = Alignment.Center) {
-        Label(name, 16, if (primary) Color.White else green, true)
+private fun Command(text: String, primary: Boolean = false, warn: Boolean = false, action: () -> Unit) {
+    val bg = when { warn -> Color(0xFFFFEADB); primary -> pine; else -> mint }
+    val ink = when { warn -> clay; primary -> Color.White; else -> pine }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(bg)
+        .clickable(role = Role.Button, onClick = action).heightIn(min = 52.dp).padding(14.dp, 10.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Label(text, size = 16, color = ink, bold = true)
+        if (primary) {
+            Spacer(Modifier.width(9.dp))
+            Icon(Symbol.NEXT, mint, 19)
+        }
+    }
+}
+
+@Composable
+private fun Panel(tint: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(tint, round).padding(19.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+@Composable
+private fun Navigation(tab: Int, select: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().selectableGroup()
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+        tabs.forEachIndexed { i, name ->
+            val active = tab == i
+            val color = if (active) pine else muted
+            Column(Modifier.weight(1f).clip(round).selectable(active, role = Role.Tab) { select(i) }
+                .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(58.dp, 31.dp).background(if (active) mint else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center) { Icon(icons[i], color) }
+                Label(name, size = 12, color = color, bold = active)
+            }
+        }
     }
 }
 
 @Composable
 private fun MobileApp(scenario: Scenario) {
-    val replay = remember(scenario) { Replay(scenario) }
-    var sample by remember { mutableStateOf(replay.reset()) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val state = sample.state
-    val steps = listOf("准备出发", "正在去中庭", "还可以走一段", "排队后建议折返",
-        "正在返回", "已回座", "安静休息中", "休息结束")
-    Column(Modifier.fillMaxSize().background(Color(0xFFF4F7F1)).safeDrawingPadding()
-        .verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Label("松一下", 30, bold = true)
-        Label("开发预览   /   本地合成数据   /   未连接设备", 13, muted)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf("今天", "路线", "回顾", "设置").forEachIndexed { n, title ->
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (tab == n) lime else Color.White)
-                    .clickable(role = Role.Tab) { tab = n }.padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center) { Label(title, 15, bold = tab == n) }
+    // Only save the deterministic demo cursor and deletion marker, never personal events.
+    var cursor by rememberSaveable { mutableIntStateOf(0) }
+    val replay = remember(scenario) { Replay(scenario) }
+    var sample by remember(scenario) {
+        var item = replay.reset()
+        if (cursor < 0) item = replay.delete()
+        else repeat(cursor.coerceAtMost(scenario.stream.size)) { item = replay.next() }
+        mutableStateOf(item.copy(lastAck = null))
+    }
+    var lastTap by remember { mutableLongStateOf(-1000L) }
+    fun show(row: Snapshot) {
+        sample = row
+        cursor = if (row.deleted) -1 else row.count
+    }
+    fun reset() { show(replay.reset()); tab = 0 }
+    BackHandler(enabled = tab != 0) { tab = 0 }
+    Column(Modifier.fillMaxSize().background(paper).statusBarsPadding()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(20.dp, 15.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.brand), null, Modifier.size(33.dp))
+                Spacer(Modifier.width(9.dp))
+                Label(if (tab == 0) stringResource(R.string.app_name) else tabs[tab], size = 23, bold = true)
+                Spacer(Modifier.weight(1f))
+                Icon(Symbol.WATCH, muted, 18)
+                Spacer(Modifier.width(5.dp))
+                Label("本地演示 · 未连接", size = 12, color = muted)
             }
-        }
-        when (tab) {
-            0 -> {
-                Column(Modifier.fillMaxWidth().background(green, RoundedCornerShape(22.dp)).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Label(if (sample.deleted) "本次记录已删除" else steps[sample.count], 19, Color.White, true)
-                    if (!sample.deleted) {
-                        Label("剩余 ${sample.decision.remainingSec} 秒", 32, lime, true)
-                        Label("10:20 开始   ·   10:28 截止", 14, Color.White)
-                        sample.decision.returnSec?.let { Label("直返约 $it 秒", 15, Color.White) }
-                        sample.decision.restSec?.let { Label("可接续 $it 秒静休", 15, Color.White) }
+            key(tab) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                    val n = sample.count
+                    when (tab) {
+                        0 -> if (sample.deleted) {
+                            Panel {
+                                Label("本次示例已删除", size = 20, bold = true)
+                                Label("旧事件不会恢复这条记录。可以重新开始一轮演示。", color = muted)
+                                Command("重开演示", true) { reset() }
+                            }
+                        } else Today(sample, scenario.stream.size, advance = {
+                            val time = SystemClock.elapsedRealtime()
+                            if (sample.count == n && time - lastTap >= 350) {
+                                lastTap = time
+                                show(replay.next())
+                            }
+                        }, full = { show(replay.load()) }, review = { tab = 2 },
+                            routes = { tab = 1 }, reset = { reset() })
+                        1 -> Routes(scenario.frame(2))
+                        2 -> Review(sample, { tab = 0 }, { show(replay.redeliverHome()) })
+                        3 -> Settings(sample, { show(replay.delete()) }, { show(replay.load()) }, { reset() })
+                    }
+                    if (tab >= 2) sample.lastAck?.let { ack ->
+                        val hint = when (ack.status) {
+                            Status.COMMITTED -> "已合并，重复事件只记一次"
+                            Status.DISCARDED -> "已丢弃"
+                            Status.GAP -> "等待前序事件"
+                            Status.CONFLICT -> "存在冲突"
+                            Status.OFFLINE -> "已断开"
+                        }
+                        Label("模拟回执  ${ack.eventId}  ·  $hint", size = 13, color = muted)
                     }
                 }
-                if (!sample.deleted && sample.count < scenario.stream.size)
-                    Command("推进下一步   ${sample.count} / 7", true) { sample = replay.next() }
-                Command(if (sample.count == 7) "重复导入，检查去重" else "回放完整课间样例") { sample = replay.load() }
-                Command("重开本地演示") { sample = replay.reset() }
-                Label("按钮推进合成时间，切换到回顾查看活动段。", 14, muted)
-            }
-            1 -> {
-                Label("自习区 → 中庭 → 树荫口", 21, bold = true)
-                val route = requireNotNull(scenario.frame(0).route)
-                Label("自习区到中庭　${route.outboundSec} 秒\n中庭直返　${route.returnSec} 秒\n中庭到树荫口　${route.nextSec} 秒\n树荫口直返　${route.farReturnSec} 秒")
-                Label("仅供联调。现场核验前不提供实际出行建议。", 14, muted)
-            }
-            2 -> {
-                Label("已合并 ${sample.count} 条事件", 20, bold = true)
-                if (sample.count == 0) Label("尚无记录，请在今天页推进样例。", color = muted)
-                else {
-                    Label("1 次休息  ·  ${state.segments.size} 段  ·  未评价")
-                    state.segments.forEachIndexed { i, segment ->
-                        val duration = segment.endMs?.let { "${(it - segment.startMs) / 1000} 秒" } ?: "进行中"
-                        val title = if (segment.activity == Activity.WALK) "散步（含等候）" else "静休"
-                        Label("${i + 1}   $title   $duration")
-                    }
-                }
-                Command("重发 e05，检查回执") { sample = replay.redeliverHome() }
-            }
-            3 -> {
-                Label("本地调试", 20, bold = true)
-                Label("只在内存中回放。删除后重发原事件会被丢弃。重开演示或重启页面将重置测试库。")
-                Command("删除本次合成记录") { sample = replay.delete() }
-                Command("模拟重放旧事件") { sample = replay.load() }
-                Command("重开本地演示") { sample = replay.reset() }
             }
         }
-        sample.lastAck?.let { ack ->
-            val hint = when (ack.status) {
-                Status.COMMITTED -> "已合并"
-                Status.DISCARDED -> "已丢弃"
-                Status.GAP -> "待补齐前序"
-                Status.CONFLICT -> "冲突"
-                Status.OFFLINE -> "已断开"
-            }
-            Label("模拟回执   ${ack.eventId}   ·   $hint", 14, muted)
+        Navigation(tab) { tab = it }
+    }
+}
+
+@Composable
+private fun Today(sample: Snapshot, total: Int, advance: () -> Unit, full: () -> Unit, review: () -> Unit,
+                  routes: () -> Unit, reset: () -> Unit) {
+    val s = sample.state
+    val d = sample.decision
+    val finished = s.phase == Phase.FINISHED
+    val returning = d.recommendation == Recommendation.RETURN_NOW
+    val remaining = s.restUntilMs?.let { BudgetPolicy.left(it, s.lastMs) } ?: d.remainingSec
+    val caption = when (s.phase) {
+        Phase.READY -> "课间可用时间"
+        Phase.RESTING -> "静休剩余时间"
+        Phase.FINISHED -> "结束时的余量"
+        else -> "课间剩余时间"
+    }
+    Box(Modifier.fillMaxWidth().clip(round)) {
+        Daylight(Modifier.matchParentSize())
+        Column(Modifier.fillMaxWidth().heightIn(min = 226.dp).padding(start = 21.dp, top = 20.dp, bottom = 92.dp)) {
+            Label(caption, size = 14, color = pine, bold = true)
+            Label(clock(remaining), size = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 38 else 49, color = pine, bold = true)
+            Label("${stamp(s.startMs)} 开始  ·  ${stamp(s.deadlineMs)} 截止", size = 13, color = pine)
         }
     }
+    val (title, hint, next) = when (s.phase) {
+        Phase.READY -> Triple("去中庭走走", "课间 10 分钟，留 2 分钟准备上课。", "出发去中庭")
+        Phase.OUTBOUND -> Triple("去往中庭", "到达地标后，停稳再确认。", "已到中庭")
+        Phase.AT_POINT -> if (returning)
+            Triple("现在折返", "排队后，直返约 ${clock(d.returnSec!!)}，预计回座还剩 ${d.remainingSec - d.returnSec!!} 秒。", "现在回去")
+        else Triple("还能走一段", "经树荫口再返回约需 ${clock(d.continueSec!!)}。试试排队后还有多少时间。", "模拟排队 60 秒")
+        Phase.RETURNING -> Triple("正在返回", "到座位后再确认，按实际余量决定能歇多久。", "已回到座位")
+        Phase.HOME -> Triple("已回座", "留 10 秒收尾，还能安静坐 ${d.restSec} 秒。", "静休 ${d.restSec} 秒")
+        Phase.RESTING -> Triple("安静片刻", "这段静休已扣除收尾时间，和散步共用一次课间。", "模拟到时并结束")
+        Phase.FINISHED -> Triple("休息结束", "这次散步和静休合计 ${clock(((s.lastMs - s.startMs) / 1000).toInt())}，记为一次。", "查看回顾")
+    }
+    Panel(if (returning) Color(0xFFFFF3E4) else Color.White) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(title, Modifier.weight(1f), 21, if (returning) clay else pine, true)
+            Label("演示  ${sample.count} / $total", size = 13, color = muted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(total) {
+                Box(Modifier.weight(1f).height(4.dp).background(
+                    if (it < sample.count) { if (returning) clay else teal } else Color(0xFFDCE8E2), CircleShape))
+            }
+        }
+        Label(hint, color = muted)
+        Command(next, true, action = if (finished) review else advance)
+    }
+    Row(Modifier.fillMaxWidth().clip(round).background(mint).clickable(role = Role.Button, onClick = routes)
+        .padding(18.dp, 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Symbol.PATH, teal, 26)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Label("自习区  →  中庭  →  自习区", size = 15, bold = true)
+            Label("查看路线 · 试算排队时间", size = 13, color = muted)
+        }
+        Icon(Symbol.NEXT, teal, 18)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        if (sample.count > 0) TextAction("重开演示", reset)
+        TextAction(if (finished) "重复导入检查去重" else "一键回放完整课间", full)
+    }
+}
+
+@Composable
+private fun TextAction(label: String, click: () -> Unit) {
+    Box(Modifier.clip(round).clickable(role = Role.Button, onClick = click).heightIn(min = 48.dp)
+        .padding(8.dp), contentAlignment = Alignment.Center) { Label(label, size = 14, color = teal, bold = true) }
+}
+
+@Composable
+private fun Routes(court: SessionState) {
+    val r = requireNotNull(court.route)
+    var wait by rememberSaveable { mutableIntStateOf(60) }
+    val d = decide(court, court.lastMs + wait * 1000L)
+    val canContinue = d.recommendation == Recommendation.CAN_CONTINUE
+    val short = d.recommendation == Recommendation.INSUFFICIENT
+    Panel {
+        Label("中庭短线", size = 22, bold = true)
+        Label("合成路线 · 仅供试算", size = 13, color = muted)
+        listOf("自习区 → 中庭" to r.outboundSec, "中庭 → 自习区" to r.returnSec,
+            "中庭 → 树荫口" to r.nextSec, "树荫口 → 自习区" to r.farReturnSec).forEach { (leg, seconds) ->
+            if (seconds != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).background(if (leg.endsWith("自习区")) Color(0xFFE6AD58) else teal, CircleShape))
+                Spacer(Modifier.width(10.dp))
+                Label(leg, modifier = Modifier.weight(1f))
+                Label(clock(seconds), size = 16, color = teal, bold = true)
+            }
+        }
+    }
+    Panel(if (canContinue) mint else Color(0xFFFFF3E4)) {
+        Label("在中庭等多久？", size = 19, bold = true)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(0, 20, 60, 140).forEach { seconds ->
+                val active = seconds == wait
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(if (active) pine else Color.White)
+                    .selectable(active, role = Role.RadioButton) { wait = seconds }
+                    .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    Label(if (seconds == 0) "不等" else "$seconds 秒", size = 13, color = if (active) Color.White else pine, bold = active)
+                }
+            }
+        }
+        Label(when {
+            canContinue -> "可以继续"
+            short -> "返程时间可能不足"
+            else -> "建议折返"
+        }, size = 22, color = if (canContinue) pine else clay, bold = true)
+        Label("剩余 ${clock(d.remainingSec)}，经过树荫口需 ${clock(d.continueSec!!)}，直返约 ${clock(d.returnSec!!)}。")
+        Label(when {
+            short -> "直返时间已超过余量，请自主安排返回。"
+            canContinue -> "继续走，预计还能留出 ${d.remainingSec - d.continueSec!!} 秒。"
+            else -> "余量不足以多走一段并留出缓冲。现在直返预计余 ${d.remainingSec - d.returnSec!!} 秒。"
+        }, size = 14, color = muted)
+    }
+    Label("使用课间示例的截止时间。试算不会改变今天的回放。", size = 13, color = muted)
+}
+
+@Composable
+private fun Review(sample: Snapshot, goToday: () -> Unit, redeliver: () -> Unit) {
+    val state = sample.state
+    if (sample.count == 0) {
+        Panel {
+            Label(if (sample.deleted) "记录已删除" else "还没有休息记录", size = 20, bold = true)
+            Label("从「今天」体验一次课间，回到这里看散步和静休的用时。", color = muted)
+            Command("回到今天", true, action = goToday)
+        }
+        return
+    }
+    val finished = state.phase == Phase.FINISHED
+    val elapsed = ((state.lastMs - state.startMs) / 1000).toInt()
+    Panel(pine) {
+        Label(if (finished) "课间休息 · 已结束" else "课间休息 · 演示中", size = 15, color = mint)
+        Label(clock(elapsed), size = 42, color = Color.White, bold = true)
+        Label("1 次休息  ·  ${state.segments.size} 段活动  ·  ${sample.count} 条事件", size = 14, color = Color.White)
+        if (elapsed > 0) Row(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape)) {
+            state.segments.forEach { segment ->
+                val time = (segment.endMs ?: state.lastMs) - segment.startMs
+                if (time > 0) Box(Modifier.weight(time.toFloat()).fillMaxHeight()
+                    .background(if (segment.activity == Activity.WALK) mint else honey))
+            }
+        }
+    }
+    Panel {
+        Label("这一趟", size = 19, bold = true)
+        state.segments.forEach { segment ->
+            val walk = segment.activity == Activity.WALK
+            val end = segment.endMs
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).background(if (walk) mint else honey, CircleShape),
+                    contentAlignment = Alignment.Center) { Icon(if (walk) Symbol.PATH else Symbol.SUN, pine) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Label(if (walk) "散步" else "原地静休", size = 16, bold = true)
+                    Label(if (walk && state.version >= 3) "含排队 60 秒" else "${stamp(segment.startMs)} 开始", size = 13, color = muted)
+                }
+                Label(if (end == null) "进行中" else clock(((end - segment.startMs) / 1000).toInt()), size = 17, color = teal, bold = true)
+            }
+        }
+        if (finished) {
+            val backMs = state.segments.first().endMs ?: state.lastMs
+            val atHome = BudgetPolicy.left(state.deadlineMs, backMs)
+            Label("回座余 $atHome 秒，结束时余 ${sample.decision.remainingSec} 秒。", size = 14, color = muted)
+        }
+    }
+    if (state.atOrigin) Command("重发回座事件", action = redeliver)
+    if (!finished) Command("继续课间演示", true, action = goToday)
+}
+
+@Composable
+private fun Settings(sample: Snapshot, delete: () -> Unit, load: () -> Unit, reset: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Panel {
+        Label("手表与手机", size = 20, bold = true)
+        Label("两端分别使用本地示例，当前没有配对同步。手表的原地静休独立计时，不会写入手机回顾。", color = muted)
+    }
+    Panel {
+        Label("演示数据", size = 20, bold = true)
+        Label("只使用合成路线和事件。回放进度随页面状态恢复，未写入历史数据库。重开演示会重置这次记录。", size = 14, color = muted)
+        if (sample.deleted) Label("已删除，重放旧事件也不会恢复记录。", color = clay)
+        if (confirm) {
+            Label("确定删除本轮合成记录？", bold = true)
+            Command("确认删除", warn = true) { confirm = false; delete() }
+            Command("取消") { confirm = false }
+        } else {
+            Command("重开演示", action = reset)
+            Command("模拟重放旧事件", action = load)
+            if (!sample.deleted && sample.count > 0) Command("删除本轮记录", warn = true) { confirm = true }
+        }
+    }
+    Label("当前没有读取定位、心率或麦克风。", size = 13, color = muted)
 }

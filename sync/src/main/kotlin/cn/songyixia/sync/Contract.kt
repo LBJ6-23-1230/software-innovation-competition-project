@@ -2,7 +2,8 @@ package cn.songyixia.sync
 
 import cn.songyixia.core.*
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.google.gson.GsonBuilder
+import com.google.gson.Strictness
 
 data class Envelope(
     val eventId: String, val event: DomainEvent, val pairEpoch: Int,
@@ -17,6 +18,8 @@ data class Envelope(
 
 /** No reflection on Android model classes. Unknown schema or unsupported events fail closed. */
 object Contract {
+    private val json = GsonBuilder().setStrictness(Strictness.STRICT).create()
+
     private fun JsonObject.str(field: String): String {
         val value = requireNotNull(get(field)).asJsonPrimitive
         require(value.isString)
@@ -29,7 +32,7 @@ object Contract {
     }
     private fun JsonObject.int(field: String) = Math.toIntExact(long(field))
 
-    fun decode(source: String): Envelope = decode(JsonParser.parseString(source).asJsonObject)
+    fun decode(source: String): Envelope = decode(json.fromJson(source, JsonObject::class.java))
     private fun decode(j: JsonObject): Envelope {
         require(j.int("schema") == 1) { "Unknown schema" }
         val payload = j.getAsJsonObject("payload")
@@ -56,8 +59,11 @@ object Contract {
                 require(data["canContinue"] is Boolean)
                 if (type == EventType.STILL_HERE) require(payload.int("waitSec") >= 0)
             }
-            EventType.RETURN_STARTED -> payload.str("point")
-            EventType.RETURN_CONFIRMED -> payload.str("routeVersion")
+            EventType.RETURN_STARTED -> {
+                val from = payload.str("point")
+                require(from == "unknown" || Point.entries.any { it.wire == from })
+            }
+            EventType.RETURN_CONFIRMED -> require(payload.str("routeVersion").isNotBlank())
             EventType.REST_STARTED -> {
                 require(payload.int("durationSec") in 1..payload.int("remainingSec"))
                 if (payload.has("kind")) require(payload.str("kind") in listOf("LISTEN", "QUIET"))
@@ -98,5 +104,5 @@ object Contract {
     }.toString()
 
     fun batch(text: String): List<Envelope> =
-        JsonParser.parseString(text).asJsonObject.getAsJsonArray("events").map { decode(it.asJsonObject) }
+        json.fromJson(text, JsonObject::class.java).getAsJsonArray("events").map { decode(it.asJsonObject) }
 }

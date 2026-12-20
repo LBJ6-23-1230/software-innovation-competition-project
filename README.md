@@ -1,6 +1,10 @@
-# 松一下 · SongYiXia
+# 返晴 · FanQing
 
-大学生空档散步与离屏短休。课间休息共用一个截止时间，在中庭排队后重算折返建议，回座后用剩余时间接一段静休。
+面向大学生的腕上离屏短休与智能折返助手。手表承担休息中的操作，手机用于路线试算和回顾。课间路线演示与本地静休独立运行。
+
+- **手表** 打开「原地静休」，选 20 秒、1 分钟或 3 分钟。按实际经过时间倒数，可提前结束，到时等待确认。全程静默，无后台提醒，不写历史。
+- **课间演示** 手表选择「课间演示」，手机从「今天」开始。两端各自回放同一条合成路线。路线页可比较 0、20、60、140 秒等待后的建议。
+- **兼容性** Gradle 根项目为 FanQing。保留既有目录 SongYiXia、命名空间与双端 applicationId `cn.songyixia.app`，安装和协作脚本沿用原路径。
 
 **新成员先看 [各角色上传步骤](CONTRIBUTING.md)** · [架构说明](docs/architecture.md) · [事件契约](contracts/v1/README.md) · [验收与测试](docs/testing.md)
 
@@ -11,11 +15,21 @@
 | 角色 | 个人工作分支 | 负责目录 | 下一项交付 |
 |---|---|---|---|
 | 总架构师 | [xzh](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/xzh) | [core](core)、[contracts/v1](contracts/v1) | 共享规则、协议、集成与回归 |
-| 手表端 | [team/wear](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/wear) | [wear](wear) | 接入真实计时、手动确认和离线快照 |
+| 手表端 | [team/wear](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/wear) | [wear](wear) | 接入实时散步、手动确认和离线快照 |
 | 手机与同步 | [team/mobile-sync](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/mobile-sync) | [mobile](mobile)、[sync](sync) | 事务入库、删除与配对联调 |
 | 验收与调研 | [team/research](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/research) | [docs/research](docs/research) | 匿名试走汇总、通信矩阵和复测结果 |
 
 完整克隆同一个仓库，只推自己的工作分支，向 main 发 PR。没有写权限可以 Fork。分支是协作约定，不是权限隔离。
+
+## 界面预览
+
+| 手表首页 | 实时静休 | 到时确认 |
+|---|---|---|
+| ![原地静休和演示](docs/images/watch-home.png) | ![实时静休](docs/images/watch-live.png) | ![到时确认](docs/images/watch-due.png) |
+
+[手机今天页](docs/images/today.png) · [路线试算](docs/images/route.png) · [回顾](docs/images/review.png) · [设置](docs/images/settings.png)
+
+手表图来自 Wear OS 圆屏模拟器。手机图为相同系统镜像上运行手机 APK 的 780 × 1640 应用窗口截图，不代表手机实机或配对验证。
 
 ## 第一条验收流程
 
@@ -41,8 +55,8 @@ Wear OS 6 模拟器实际运行截图，合成数据，点击按钮推进时间�
 
 ## 当前边界
 
-- 共享 Kotlin 已接通时间规则、状态机、个人估时和偏好排序。默认关闭历史学习。两端入口走固定样例，未接入实时推荐。
-- 手机端提供四页联调入口、内存收件器和 Room 表结构起点。回放还不持久化，重启会重置。
+- 共享 Kotlin 已接通时间规则、状态机、个人估时和偏好排序。默认关闭历史学习。散步使用合成样例，尚未提供实地推荐。
+- 手机端用内存收件器，Room 目前仅有事件表。页面重建可恢复回放游标和删除标记，主动重开演示会清空。未实现持久化记录。
 - 真实通信、离线持久化、后台提醒、真表佩戴体验仍需开发和验证。没有实测时请标明模拟或未验证。
 
 [MIT License](LICENSE)

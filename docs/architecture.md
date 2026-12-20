@@ -16,6 +16,10 @@ flowchart LR
 - wear 和 mobile 都引用 core 和 sync，互不引用。统一 applicationId，独立 namespace。联调使用同一构建机和签名，不要传个人私钥。
 - 根构建、共享字段及期望值由总架构师维护。改字段先补兼容样例，再让两端复核。
 
+## 双端运行范围
+
+Gradle 根工程 FanQing，显示名「返晴」。wear 的「原地静休」只在本机单调时间域使用共享规则，不向 sync 发送事件。课间演示通过 Scenario 校验，手机游标和删除标记可随 Activity 状态恢复。路线试算只在给定地标调整当前时间，不修改回放进度。展示时间按合成样例所在的 UTC+8 时区格式化。
+
 ## 接真实客户端
 
 1. 总空档用 BudgetPolicy.before，净时间用 net。创建 SessionState 时写入唯一会话号、原截止和当前截止。未验证路线传 null。当前路线结构支持中途地标和可选远端地标。
@@ -98,4 +102,4 @@ stateDiagram-v2
     FINISHED --> [*]
 ```
 
-任意未结束阶段都允许 Exit。位置丢失进入 AT_POINT 且 point 为空，精确路线建议停用。静休到时仍在 RESTING，建议变为 AWAIT_CONFIRMATION。改截止保留原截止、变更原因及已用时间，延长须明确确认。
+任意未结束阶段都允许 Exit。位置丢失进入 AT_POINT 且 point 为空，精确路线建议停用。静休到时仍在 RESTING，建议变为 AWAIT_CONFIRMATION。改截止保留原截止、变更原因及已用时间，延长须明确确认。提前截止会同时截短进行中的静休，后续延长截止不会自动重启它。

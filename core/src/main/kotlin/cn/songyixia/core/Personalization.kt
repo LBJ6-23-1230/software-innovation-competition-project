@@ -64,13 +64,20 @@ object PreferenceRanker {
             d.recommendation == Recommendation.END_ONLY) return emptyList()
         val available = if (s.phase == Phase.HOME) listOf(Activity.WALK_THEN_REST)
             else listOf(Activity.QUIET, Activity.LISTEN, Activity.WALK).filter { it != Activity.WALK || d.canWalk }
-        return available.map { activity ->
+        val ranked = available.map { activity ->
             val score = if (learning) score(s.scene, activity, nowMs, history, transfer) else 0.5
             Ranked(activity, score, when {
                 wish == activity -> "EXPLICIT_WISH"
                 score != 0.5 -> "HISTORY"
                 else -> "DEFAULT"
             })
-        }.sortedWith(compareByDescending<Ranked> { it.activity == wish }.thenByDescending { it.score }).take(2)
+        }.sortedWith(compareByDescending<Ranked> { it.activity == wish }.thenByDescending { it.score })
+        if (ranked.size <= 2) return ranked
+        // Prefer one stationary option and one walk, keeping the first choice intact.
+        val first = ranked.first()
+        val second = ranked.drop(1).firstOrNull {
+            (it.activity == Activity.WALK) != (first.activity == Activity.WALK)
+        } ?: ranked[1]
+        return listOf(first, second)
     }
 }

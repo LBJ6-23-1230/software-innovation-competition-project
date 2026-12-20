@@ -85,7 +85,10 @@ internal fun reduceWithCosts(s: SessionState, action: Action, nowMs: Long, expec
                 return reject()
             if (action.deadlineMs > s.deadlineMs && !action.confirmed)
                 return reject(ErrorCode.NEED_CONFIRMATION)
-            emit(next.copy(deadlineMs = action.deadlineMs), EventType.DEADLINE_CHANGED,
+            // A shortened session also shortens the current rest. A later extension
+            // must never revive a timer that has already reached its end.
+            val restEnd = s.restUntilMs?.let { minOf(it, action.deadlineMs) }
+            emit(next.copy(deadlineMs = action.deadlineMs, restUntilMs = restEnd), EventType.DEADLINE_CHANGED,
                 "deadlineMs" to action.deadlineMs, "reason" to action.reason)
         }
         Action.Exit, Action.End -> {
