@@ -5,6 +5,9 @@ data class Leg(val version: String, val from: String, val to: String)
 data class Observation(
     val leg: Leg, val atMs: Long, val totalSec: Int, val waitSec: Int = 0, val valid: Boolean = true
 )
+internal fun Observation.usable() =
+    valid && waitSec >= 0 && totalSec > waitSec && totalSec - waitSec <= 86400
+
 data class Estimate(val seconds: Int, val samples: Int, val p80: Int?)
 
 object TravelEstimator {
@@ -13,7 +16,7 @@ object TravelEstimator {
         require(referenceSec > 0)
         if (!enabled) return Estimate(referenceSec, 0, null)
         val eligible = history.filter {
-            it.valid && it.atMs < beforeMs && it.leg == leg && it.waitSec >= 0 && it.totalSec > it.waitSec
+            it.usable() && it.atMs < beforeMs && it.leg == leg
         }.sortedBy { it.atMs }
         val n = eligible.size
         if (n == 0) return Estimate(referenceSec, 0, null)
@@ -33,9 +36,13 @@ data class Ranked(val activity: Activity, val score: Double, val reason: String)
 object PreferenceRanker {
     fun score(scene: Scene, activity: Activity, beforeMs: Long, history: List<Feedback>,
               transfer: Boolean = false): Double {
-        val active = history.filter { it.atMs < beforeMs }.groupBy { it.targetId }.values
-            .filterNot { group -> group.any { it.deleted } }
-            .map { group -> group.maxBy { it.rev } }.filter { it.activity == activity }
+        val active = history.filter { it.targetId.isNotBlank() && it.atMs < beforeMs }
+            .groupBy { it.targetId }.values.filterNot { group -> group.any { it.deleted } }
+            .mapNotNull { group ->
+                val latest = group.maxOf { it.rev }
+                // Conflicting copies of one revision must not depend on replay order.
+                group.filter { it.rev == latest && it.rev > 0 }.distinct().singleOrNull()
+            }.filter { it.activity == activity }
         val local = active.filter { it.scene == scene }
         val relax = local.mapNotNull { it.relaxed }
         val repeat = local.mapNotNull { it.willing }
@@ -48,8 +55,12 @@ object PreferenceRanker {
 
     fun rank(s: SessionState, nowMs: Long, history: List<Feedback>, wish: Activity? = null,
              learning: Boolean = false, transfer: Boolean = false): List<Ranked> {
-        val d = decide(s, nowMs)
-        if (s.phase !in listOf(Phase.READY, Phase.HOME) || d.remainingSec == 0 ||
+        return rankAllowed(s, decide(s, nowMs), nowMs, history, wish, learning, transfer)
+    }
+
+    internal fun rankAllowed(s: SessionState, d: Decision, nowMs: Long, history: List<Feedback>,
+                             wish: Activity?, learning: Boolean, transfer: Boolean): List<Ranked> {
+        if (!s.atOrigin || s.phase !in listOf(Phase.READY, Phase.HOME) || d.remainingSec == 0 ||
             d.recommendation == Recommendation.END_ONLY) return emptyList()
         val available = if (s.phase == Phase.HOME) listOf(Activity.WALK_THEN_REST)
             else listOf(Activity.QUIET, Activity.LISTEN, Activity.WALK).filter { it != Activity.WALK || d.canWalk }
