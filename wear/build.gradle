@@ -24,5 +24,6 @@ dependencies {
     implementation libs.activity
     implementation libs.foundation
     implementation libs.wearCompose
+    implementation libs.gson
     testImplementation libs.junit
 }
