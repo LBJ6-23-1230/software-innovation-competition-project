@@ -13,9 +13,11 @@ data class RouteCosts(
     val farReturnSec: Int? = null,
     val stopSec: Int = 0,
     val version: String = "demo-v1",
-    val validUntilMs: Long = Long.MAX_VALUE
+    val validUntilMs: Long = Long.MAX_VALUE,
+    val origin: String = "study"
 ) {
     init {
+        require(origin.isNotBlank() && version.isNotBlank())
         require((nextSec == null) == (farReturnSec == null))
         require(listOfNotNull(outboundSec, returnSec, nextSec, farReturnSec).all { it in 1..86400 })
         require(stopSec in 0..86400)
@@ -46,7 +48,9 @@ data class SessionState(
     val quiet: Boolean = false,
     val segments: List<Segment> = emptyList(),
     val restUntilMs: Long? = null,
-    val outcome: Outcome? = null
+    val outcome: Outcome? = null,
+    val waitSinceMs: Long? = null,
+    val returnFromKnownPoint: Boolean = false
 ) {
     init {
         require(sessionId.isNotBlank() && reserveSec >= 0 && lastMs >= startMs)

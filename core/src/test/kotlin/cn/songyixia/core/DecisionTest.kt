@@ -31,7 +31,15 @@ class DecisionTest {
         assertEquals(expected.getAsJsonObject("T02").getAsJsonArray("remainingSec").map { it.asInt },
             Demo.states.drop(1).map { decide(it, it.lastMs, route).remainingSec })
         assertEquals(1, Demo.states.map { it.deadlineMs }.distinct().size)
-        assertEquals(2, Demo.states.last().segments.size)
+        val spec = expected.getAsJsonObject("T02")
+        val afterWait = decide(waiting, waiting.lastMs)
+        assertEquals(spec["afterWait"].asJsonArray.map { it.asString }, listOf(
+            afterWait.remainingSec, afterWait.continueSec, afterWait.returnSec,
+            afterWait.recommendation.name).map { it.toString() })
+        val home = Demo.states[5]
+        assertEquals(spec["restSec"].asInt, decide(home, home.lastMs).restSec)
+        assertEquals(spec["sessions"].asInt, Demo.states.map { it.sessionId }.distinct().size)
+        assertEquals(spec["segments"].asInt, Demo.states.last().segments.size)
         assertEquals(Outcome.CONFIRMED, Demo.states.last().outcome)
     }
 

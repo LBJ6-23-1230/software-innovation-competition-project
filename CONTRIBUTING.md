@@ -22,12 +22,12 @@ git status -sb
 
 先确认当前没有未保存的改动。第一次切换时 Git 会从对应远程分支建立跟踪。分支已在本地存在时同一命令会直接切换。每次开工先同步自己的远程分支和主线。遇到冲突或报错先停下，不要继续粘贴后续命令。
 
-### 总架构师 · team/core
+### 总架构师 · xzh
 
 ```powershell
 git fetch origin
-git switch team/core
-git pull --ff-only origin team/core
+git switch xzh
+git pull --ff-only origin xzh
 git merge origin/main
 git status -sb
 ```
@@ -46,10 +46,10 @@ git diff --cached
 
 ```powershell
 git commit -m "A2 完善截止时间边界测试"
-git push -u origin team/core
+git push -u origin xzh
 ```
 
-[比较此分支与 main，创建 PR](https://github.com/LBJ6-23-1230/software-innovation-competition-project/compare/main...team/core?expand=1)
+[比较此分支与 main，创建 PR](https://github.com/LBJ6-23-1230/software-innovation-competition-project/compare/main...xzh?expand=1)
 
 ### 手表端 · team/wear
 

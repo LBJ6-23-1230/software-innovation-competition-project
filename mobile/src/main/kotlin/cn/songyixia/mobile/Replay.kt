@@ -1,24 +1,28 @@
 package cn.songyixia.mobile
 
 import cn.songyixia.core.*
-import cn.songyixia.mobile.data.RoomStore
+
 import cn.songyixia.sync.*
 
 data class Snapshot(val count: Int, val state: SessionState, val lastAck: Ack?, val deleted: Boolean) {
     val decision = decide(state, state.lastMs)
 }
 
-/**
- * 手机端回放器：事件来源仍是 [Scenario]（demo 样例），但落库改为 [RoomStore] 持久化，
- * 投影从数据库重放得出，重启不再丢失。真实客户端接入后，事件来源换成 [WearTransport]。
- */
-class Replay(private val scenario: Scenario, private val store: RoomStore) {
+interface ReplayStore {
+    suspend fun receive(e: Envelope): Ack
+    suspend fun contiguousEvents(id: String): List<Envelope>
+    suspend fun isDeleted(id: String): Boolean
+    suspend fun delete(id: String)
+    suspend fun reset()
+}
+
+class Replay(private val scenario: Scenario, private val store: ReplayStore) {
 
     private suspend fun snapshot(ack: Ack? = null): Snapshot {
         val id = scenario.sessionId
         val deleted = store.isDeleted(id)
         val events = store.contiguousEvents(id)
-        return Snapshot(events.size, store.projection(id), ack, deleted)
+        return Snapshot(events.size, cn.songyixia.mobile.data.replayProjection(scenario.frame(0), events), ack, deleted)
     }
 
     /** 读取当前已持久化状态（不改变库）。 */
@@ -36,7 +40,12 @@ class Replay(private val scenario: Scenario, private val store: RoomStore) {
         return snapshot(last)
     }
 
-    suspend fun redeliverHome(): Snapshot = snapshot(store.receive(scenario.stream[4]))
+    suspend fun redeliverHome(): Snapshot {
+        val home = scenario.stream.first { it.event.type == EventType.RETURN_CONFIRMED }
+        val current = snapshot()
+        if (!current.deleted && current.count < home.event.seq) return current
+        return snapshot(store.receive(home))
+    }
 
     suspend fun delete(): Snapshot {
         store.delete(scenario.sessionId)

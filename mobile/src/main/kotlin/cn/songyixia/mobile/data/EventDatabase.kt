@@ -64,9 +64,10 @@ abstract class EventDatabase : RoomDatabase() {
     abstract fun control(): ControlDao
 
     companion object {
-        fun build(context: Context): EventDatabase =
-            Room.databaseBuilder(context.applicationContext, EventDatabase::class.java, "songyixia.db")
-                .fallbackToDestructiveMigration()
-                .build()
+        @Volatile private var instance: EventDatabase? = null
+        fun build(context: Context): EventDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, EventDatabase::class.java, "songyixia.db")
+                .build().also { instance = it }
+        }
     }
 }
