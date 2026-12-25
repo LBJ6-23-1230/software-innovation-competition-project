@@ -34,6 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.songyixia.core.*
 import cn.songyixia.sync.Scenario
+import cn.songyixia.sync.WearTransport
+import cn.songyixia.sync.Status
+import cn.songyixia.sync.BreakSummary
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
@@ -97,7 +101,7 @@ private fun Face(key: Any, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-private enum class Screen { HOME, LENGTH, LIVE, DEMO }
+private enum class Screen { HOME, LENGTH, LIVE, DEMO, WALK, INTRO }
 
 @Composable
 fun WatchApp(scenario: Scenario) {
@@ -107,6 +111,15 @@ fun WatchApp(scenario: Scenario) {
     var started by rememberSaveable { mutableLongStateOf(0L) }
     val resolver = LocalContext.current.contentResolver
     val boot = remember { Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1) }
+    val context = LocalContext.current.applicationContext
+    val vm = remember {
+        WatchViewModel(System::currentTimeMillis, SystemClock::elapsedRealtime,
+            { if (boot < 0) "" else boot.toString() }, PrefsWatchStore(context))
+    }
+    LaunchedEffect(vm) {
+        if (vm.hasSession && screen != Screen.LIVE && screen != Screen.LENGTH) screen = Screen.WALK
+        else if (screen == Screen.WALK) screen = Screen.HOME
+    }
     var sessionBoot by rememberSaveable { mutableIntStateOf(-1) }
     var lastTap by remember { mutableLongStateOf(-1000L) }
     fun once(action: () -> Unit) {
@@ -116,22 +129,34 @@ fun WatchApp(scenario: Scenario) {
         action()
     }
     fun home() { screen = Screen.HOME }
-    BackHandler(enabled = screen == Screen.DEMO || screen == Screen.LENGTH) { home() }
+    BackHandler(enabled = screen in listOf(Screen.DEMO, Screen.LENGTH, Screen.INTRO, Screen.WALK)) { home() }
     Box(Modifier.fillMaxSize().background(night), contentAlignment = Alignment.Center) {
         when (screen) {
             Screen.HOME -> Face(screen) {
-                if (compact()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Image(painterResource(R.drawable.brand), null, Modifier.size(25.dp))
-                        Line(stringResource(R.string.app_name), 16, Color.White, true)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Image(painterResource(R.drawable.brand), null, Modifier.size(24.dp))
+                    Line(stringResource(R.string.app_name), 16, Color.White, true)
+                }
+                if (!vm.hasSession || vm.state?.phase == Phase.FINISHED) {
+                    Pill("原地静休") { once { screen = Screen.LENGTH } }
+                }
+                if (vm.hasSession) {
+                    Pill(if (vm.state?.phase == Phase.FINISHED) "查看本轮" else "继续本轮") {
+                        once { screen = Screen.WALK }
                     }
                 } else {
-                    Image(painterResource(R.drawable.brand), null, Modifier.size(32.dp))
-                    Line(stringResource(R.string.app_name), 19, Color.White, true)
+                    Pill("课间计时", panel) { once { screen = Screen.INTRO } }
                 }
-                Pill("原地静休") { once { screen = Screen.LENGTH } }
                 Pill("课间演示", panel) { once { index = 0; screen = Screen.DEMO } }
             }
+            Screen.INTRO -> Face(screen) {
+                Line("课间 10 分钟", 16, mint, true)
+                Line("预留 2 分钟 · 净计时 8 分钟", 12)
+                Line("示例路线，非实地导航", 11, sun)
+                Pill("开始计时") { once { vm.startSession(); screen = Screen.WALK } }
+                Pill("返回", panel) { home() }
+            }
+            Screen.WALK -> if (vm.hasSession) TimedBreak(vm, ::once, ::home)
             Screen.LENGTH -> Face(screen) {
                 Line("静休多久", 17, bold = true)
                 Line("静默计时 · 无提醒", 11, mist)
@@ -223,5 +248,95 @@ private fun LiveRest(started: Long, duration: Int, leave: () -> Unit) {
         Line(page.description, if (compact()) 11 else 12, mist)
         Spacer(Modifier.height(2.dp))
         Pill(page.primary, if (due) sun else panel, leave)
+    }
+}
+
+@Composable
+private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var now by remember { mutableLongStateOf(vm.nowMs) }
+    var revision by remember { mutableIntStateOf(0) }
+    var sending by remember { mutableStateOf(false) }
+    var receipt by remember { mutableStateOf<Status?>(null) }
+    var clear by remember { mutableStateOf(false) }
+    var feedbackSaved by remember { mutableStateOf(false) }
+    val state = vm.state ?: return
+    val finished = state.phase == Phase.FINISHED
+    LaunchedEffect(finished) {
+        while (!finished) {
+            withFrameMillis { now = vm.nowMs }
+            delay(250)
+        }
+    }
+    val time = now.coerceAtLeast(state.lastMs)
+    val page = watchPage(state, time)
+    val accent = if (decide(state, time).recommendation in listOf(Recommendation.INSUFFICIENT,
+        Recommendation.RETURN_NOW, Recommendation.AWAIT_CONFIRMATION)) sun else mint
+    val end = state.restUntilMs ?: state.deadlineMs
+    val start = if (state.restUntilMs != null) state.segments.last().startMs else state.startMs
+    Orbit(if (finished) 1f else (end - time).toFloat() / (end - start).coerceAtLeast(1L), accent)
+    fun tap(action: () -> Unit) = once {
+        action()
+        now = vm.nowMs
+        revision++
+    }
+    Face(revision) {
+        when {
+            clear -> {
+                Line("清除本轮？", 16, sun, true)
+                Line("手表记录和反馈将被清除，手机副本需单独删除。", 12, mist)
+                Pill("清除并返回", sun) { tap { vm.reset(); home() } }
+                Pill("取消", panel) { clear = false }
+            }
+            vm.screen == WatchViewModel.Screen.FEEDBACK -> {
+                Line(if (vm.feedbackQuestion == 1) "这次更轻松吗？" else "还愿意再来吗？", 15, mint, true)
+                Line("仅保存在手表", 11, mist)
+                listOf("是" to true, "没有" to false, "跳过" to null).forEach { (label, choice) ->
+                    Pill(label, panel) { tap {
+                        vm.answerFeedback(choice)
+                        feedbackSaved = vm.feedbackQuestion == 0
+                    } }
+                }
+            }
+            else -> {
+                Line(page.title, if (compact()) 14 else 17, accent, true)
+                Line(page.time, if (finished) 19 else 28, Color.White, true)
+                Line(page.description, 11, mist)
+                if (finished && state.segments.isNotEmpty()) {
+                    val summary = remember(state) { runCatching { BreakSummary.from(state) }.getOrNull() }
+                    if (summary != null) {
+                        Line("散步 ${summary.walkSec} 秒 · 静休 ${summary.quietSec} 秒", 11, mist)
+                        Line(when {
+                            sending -> "正在发送…"
+                            receipt == Status.COMMITTED -> "手机已保存"
+                            receipt == Status.DISCARDED -> "手机已删除此记录"
+                            receipt == Status.CONFLICT -> "记录冲突，未覆盖"
+                            receipt == Status.OFFLINE -> "未获回执，可重试"
+                            else -> "仅发送时长和结束状态"
+                        }, 12, sun)
+                        if (!sending && (receipt == null || receipt == Status.OFFLINE)) {
+                            Pill("发送到手机") { once {
+                                sending = true
+                                scope.launch {
+                                    try { receipt = WearTransport(context).send(summary) }
+                                    finally { sending = false }
+                                }
+                            } }
+                        }
+                    }
+                }
+                if (!sending) {
+                    if (feedbackSaved) Line("反馈已保存在手表", 11, mint)
+                    vm.commands().forEachIndexed { i, command ->
+                        Pill(command.label, if (i == 0 && !finished) accent else panel) { tap(command.run) }
+                    }
+                    if (finished) {
+                        Pill("清除本轮", panel) { tap { clear = true } }
+                        Pill("回到首页", panel) { once(home) }
+                    }
+                }
+            }
+        }
     }
 }

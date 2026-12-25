@@ -4,7 +4,10 @@
 
 “青禾”取青绿禾苗的意象，象征正在成长的大学生。“心伴”表达对日常身心感受的关注。从课间想出去透气，到自习时只想安静一会儿，学生可以选择适合自己的休息方式。
 
-手表承担休息中的操作，手机用于路线试算和回顾。课间路线演示与本地静休独立运行。
+**0.2.0 双端集成版**　手表承担休息中的操作，手机用于路线试算和回顾。
+
+- **课间计时** 手表选择「课间计时」使用 8 分钟净时长。可拒走，或在停稳后手动确认到达、折返和回座，再按余量选择静休。计时用实际经过时间，路线用示例成本，不提供实地导航。手表保留一轮快照，清除后可开始新一轮。
+- **发送到手机** 结束后按需发送本轮摘要，在手机「回顾」查看。两端要安装相同签名的集成包并配对。未获回执可重试，删除后原记录不会被重发恢复。反馈和路线不发送。
 
 - **手表** 打开「原地静休」，选 20 秒、1 分钟或 3 分钟。按实际经过时间倒数，可提前结束，到时等待确认。全程静默，无后台提醒，不写历史。
 - **课间演示** 手表选择「课间演示」，手机从「今天」开始。两端各自回放同一条合成路线。路线页可比较 0、20、60、140 秒等待后的建议。
@@ -19,13 +22,13 @@
 | 角色 | 个人工作分支 | 负责目录 | 下一项交付 |
 |---|---|---|---|
 | 总架构师 | [xzh](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/xzh) | [core](core)、[contracts/v1](contracts/v1) | 共享规则、协议、集成与回归 |
-| 手表端 | [team/wear](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/wear) | [wear](wear) | 接入实时散步、手动确认和离线快照 |
-| 手机与同步 | [team/mobile-sync](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/mobile-sync) | [mobile](mobile)、[sync](sync) | 事务入库、删除与配对联调 |
+| 手表端 | [team/wear](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/wear) | [wear](wear) | 验证真表息屏、计时恢复与交互 |
+| 手机与同步 | [team/mobile-sync](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/mobile-sync) | [mobile](mobile)、[sync](sync) | 配对往返、断连与重试验收 |
 | 验收与调研 | [team/research](https://github.com/LBJ6-23-1230/software-innovation-competition-project/tree/team/research) | [docs/research](docs/research) | 匿名试走汇总、通信矩阵和复测结果 |
 
 完整克隆同一个仓库，只推自己的工作分支，向 main 发 PR。没有写权限可以 Fork。分支是协作约定，不是权限隔离。
 
-## 界面预览
+## 界面预览（早期演示版）
 
 | 手表首页 | 实时静休 | 到时确认 |
 |---|---|---|
@@ -60,7 +63,7 @@ Wear OS 6 模拟器实际运行截图，合成数据，点击按钮推进时间�
 ## 当前边界
 
 - 共享 Kotlin 已接通时间规则、状态机、个人估时和偏好排序。默认关闭历史学习。散步使用合成样例，尚未提供实地推荐。
-- 手机端用内存收件器，Room 目前仅有事件表。页面重建可恢复回放游标和删除标记，主动重开演示会清空。未实现持久化记录。
-- 真实通信、离线持久化、后台提醒、真表佩戴体验仍需开发和验证。没有实测时请标明模拟或未验证。
+- 合成回放与手表摘要分别使用独立的 Room 库。删除某条手机摘要会清除时长、结果和接收时间，仅保留随机标识拦截重发。重开演示只重置合成库。
+- 手表只在用户点击后尝试发送一次摘要，不持续传输轨迹。清除本轮将放弃尚未送达的摘要。真机配对与回执、后台提醒和实际佩戴体验仍待验证。
 
 [MIT License](LICENSE)

@@ -14,7 +14,10 @@ android {
 }
 dependencies {
     implementation project(':core')
+    implementation libs.coroutines
     implementation libs.gson
+    // SummaryListener exposes the WearableListenerService type to the mobile manifest service.
+    api(libs.wearable) { transitive = false }
     implementation libs.wearable
     testImplementation libs.junit
 }

@@ -9,8 +9,7 @@ import kotlinx.coroutines.withContext
  * 手机端事务存储：把 [FakeTransport] 的内存语义（去重、按序、缺口、删除、冲突、离线）
  * 落成 Room 持久化实现。ACK 只在事件写入事务提交后返回。
  *
- * 注意：本类实现 [Transport]，供 [cn.songyixia.mobile.Replay] 使用；真实对端走
- * [WearTransport]，两者语义一致（同一 Status / Ack 契约）。
+ * 仅处理 v1 合成事件。手表手动发送的摘要使用独立的 ReviewDatabase。
  */
 class RoomStore(
     private val db: EventDatabase,

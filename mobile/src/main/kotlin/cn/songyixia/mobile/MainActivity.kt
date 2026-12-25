@@ -32,6 +32,8 @@ import cn.songyixia.core.*
 import cn.songyixia.sync.*
 import cn.songyixia.mobile.data.EventDatabase
 import cn.songyixia.mobile.data.RoomStore
+import cn.songyixia.mobile.data.ReviewDatabase
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -158,7 +160,7 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                 Spacer(Modifier.weight(1f))
                 Icon(Symbol.WATCH, muted, 18)
                 Spacer(Modifier.width(5.dp))
-                Label(if (narrow) "本地演示\n未连接" else "本地演示 · 未连接", size = 12, color = muted)
+                Label(if (tab == 2) "手表与示例" else "本地演示", size = 12, color = muted)
             }
             key(tab) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -188,7 +190,10 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                         }, full = { show { replay.load() } }, review = { tab = 2 },
                             routes = { tab = 1 }, reset = { reset() })
                         1 -> Routes(scenario.frame(2))
-                        2 -> Review(sample, { tab = 0 }, { show { replay.redeliverHome() } })
+                        2 -> {
+                            WatchHistory()
+                            Review(sample, { tab = 0 }, { show { replay.redeliverHome() } })
+                        }
                         3 -> Settings(sample, { show { replay.delete() } }, { show { replay.load() } }, { reset() })
                     }
                     if (tab >= 2) sample.lastAck?.let { ack ->
@@ -326,6 +331,49 @@ private fun Routes(court: SessionState) {
 }
 
 @Composable
+private fun WatchHistory() {
+    val context = LocalContext.current.applicationContext
+    val dao = remember(context) { ReviewDatabase.get(context).reviews() }
+    val rows by remember(dao) { dao.active() }.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    Panel {
+        Label("来自手表 · ${rows.size} 次", size = 19, bold = true)
+        if (rows.isEmpty()) Label("在手表完成课间计时后，选择「发送到手机」即可在此回顾。", color = muted)
+        val format = remember { DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(java.time.ZoneId.systemDefault()) }
+        for (row in if (expanded) rows else rows.take(3)) key(row.id) {
+            val end = when (row.outcome) {
+                "CONFIRMED" -> "已完成"
+                "TIMEOUT" -> "已超时"
+                else -> "提前结束"
+            }
+            Label("${format.format(Instant.ofEpochMilli(row.receivedMs))} 收到 · $end", color = muted, size = 13)
+            Label("散步 ${clock(row.walkSec)}   静休 ${clock(row.quietSec)}", bold = true)
+            if (confirm == row.id) {
+                Label("删除后，重发同一条记录也无法恢复。", color = clay)
+                Command("确认删除", warn = true) {
+                    scope.launch {
+                        try {
+                            dao.delete(row.id)
+                            failed = false
+                            confirm = null
+                        } catch (e: android.database.SQLException) {
+                            failed = true
+                        }
+                    }
+                }
+                TextAction("取消") { confirm = null }
+            } else TextAction("删除这条记录") { confirm = row.id }
+        }
+        if (failed) Label("删除失败，请重试", color = clay)
+        if (rows.size > 3) TextAction(if (expanded) "收起" else "查看全部") { expanded = !expanded }
+    }
+    Label("课间演示 · 合成数据", size = 14, color = muted)
+}
+
+@Composable
 private fun Review(sample: Snapshot, goToday: () -> Unit, redeliver: () -> Unit) {
     val state = sample.state
     if (sample.count == 0) {
@@ -381,7 +429,7 @@ private fun Settings(sample: Snapshot, delete: () -> Unit, load: () -> Unit, res
     var confirm by remember { mutableStateOf(false) }
     Panel {
         Label("手表与手机", size = 20, bold = true)
-        Label("两端分别使用本地示例，当前没有配对同步。手表的原地静休独立计时，不会写入手机回顾。", color = muted)
+        Label("在已配对的手表上完成课间计时后，可主动发送本次时长和结束状态。下方操作只影响合成示例。独立静休和反馈留在手表端。", color = muted)
     }
     Panel {
         Label("演示数据", size = 20, bold = true)

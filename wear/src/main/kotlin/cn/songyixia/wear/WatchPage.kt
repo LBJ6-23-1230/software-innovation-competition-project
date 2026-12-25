@@ -3,7 +3,7 @@ package cn.songyixia.wear
 import cn.songyixia.core.*
 import java.util.Locale
 
-data class WatchPage(val title: String, val time: String, val description: String, val primary: String)
+data class WatchPage(val title: String, val time: String, val description: String, val primary: String, val secondary: String? = null)
 
 private fun clock(seconds: Int) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 
@@ -12,7 +12,8 @@ fun watchPage(s: SessionState, nowMs: Long = s.lastMs): WatchPage {
     val d = decide(s, nowMs)
     val time = clock(d.remainingSec)
     return when (s.phase) {
-        Phase.READY -> if (d.canWalk) WatchPage("课间散步", time, "已预留 2 分钟", "出发去中庭")
+        Phase.READY -> if (d.canWalk) WatchPage("课间散步", time, "已预留 2 分钟", "出发去中庭", "本轮不走了")
+            else if (s.declinedWalk) WatchPage("本轮不走", time, "可以原地静休", "结束本轮")
             else WatchPage("留在原地", time, "暂不建议外出", if (d.remainingSec > 0) "原地静休" else "结束")
         Phase.OUTBOUND -> {
             val target = if (s.target == Point.COURT) "中庭" else "树荫口"
@@ -36,6 +37,7 @@ fun watchPage(s: SessionState, nowMs: Long = s.lastMs): WatchPage {
                 if (due) "准备好再结束" else "放下手腕，歇一会儿",
                 if (due) "确认结束" else "提前结束")
         }
-        Phase.FINISHED -> WatchPage("休息结束", "余 ${d.remainingSec} 秒", "1 次休息 · ${s.segments.size} 段", "回到首页")
+        Phase.FINISHED -> if (s.segments.isEmpty()) WatchPage("本轮结束", time, "未开始休息", "回到首页")
+            else WatchPage("休息结束", "余 ${d.remainingSec} 秒", "1 次休息 · ${s.segments.size} 段", "回到首页")
     }
 }

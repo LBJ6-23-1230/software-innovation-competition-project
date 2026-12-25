@@ -1,7 +1,7 @@
 package cn.songyixia.mobile
 
 import cn.songyixia.core.*
-
+import cn.songyixia.mobile.data.replayProjection
 import cn.songyixia.sync.*
 
 data class Snapshot(val count: Int, val state: SessionState, val lastAck: Ack?, val deleted: Boolean) {
@@ -22,7 +22,7 @@ class Replay(private val scenario: Scenario, private val store: ReplayStore) {
         val id = scenario.sessionId
         val deleted = store.isDeleted(id)
         val events = store.contiguousEvents(id)
-        return Snapshot(events.size, cn.songyixia.mobile.data.replayProjection(scenario.frame(0), events), ack, deleted)
+        return Snapshot(events.size, replayProjection(scenario.frame(0), events), ack, deleted)
     }
 
     /** 读取当前已持久化状态（不改变库）。 */
