@@ -19,13 +19,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.songyixia.core.*
+import cn.songyixia.mobile.data.EventDatabase
+import cn.songyixia.mobile.data.RoomStore
 import cn.songyixia.sync.*
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val scenario = assets.open("demo-01.json").bufferedReader().use { Scenario(it.readText()) }
-        setContent { MobileApp(scenario) }
+        val store = RoomStore(EventDatabase.build(this), Demo.start)
+        setContent { MobileApp(scenario, store) }
     }
 }
 
@@ -48,10 +52,13 @@ private fun Command(name: String, primary: Boolean = false, action: () -> Unit) 
 }
 
 @Composable
-private fun MobileApp(scenario: Scenario) {
-    val replay = remember(scenario) { Replay(scenario) }
-    var sample by remember { mutableStateOf(replay.reset()) }
+private fun MobileApp(scenario: Scenario, store: RoomStore) {
+    val replay = remember(scenario) { Replay(scenario, store) }
+    val scope = rememberCoroutineScope()
+    var sample by remember { mutableStateOf(Snapshot(0, Demo.start, null, false)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { sample = replay.current() }
+
     val state = sample.state
     val steps = listOf("准备出发", "正在去中庭", "还可以走一段", "排队后建议折返",
         "正在返回", "已回座", "安静休息中", "休息结束")
@@ -59,7 +66,7 @@ private fun MobileApp(scenario: Scenario) {
         .verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Label("松一下", 30, bold = true)
-        Label("开发预览   /   本地合成数据   /   未连接设备", 13, muted)
+        Label("开发预览   /   本地合成数据   /   已持久化", 13, muted)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf("今天", "路线", "回顾", "设置").forEachIndexed { n, title ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
@@ -81,9 +88,11 @@ private fun MobileApp(scenario: Scenario) {
                     }
                 }
                 if (!sample.deleted && sample.count < scenario.stream.size)
-                    Command("推进下一步   ${sample.count} / 7", true) { sample = replay.next() }
-                Command(if (sample.count == 7) "重复导入，检查去重" else "回放完整课间样例") { sample = replay.load() }
-                Command("重开本地演示") { sample = replay.reset() }
+                    Command("推进下一步   ${sample.count} / 7", true) { scope.launch { sample = replay.next() } }
+                Command(if (sample.count == 7) "重复导入，检查去重" else "回放完整课间样例") {
+                    scope.launch { sample = replay.load() }
+                }
+                Command("重开本地演示") { scope.launch { sample = replay.reset() } }
                 Label("按钮推进合成时间，切换到回顾查看活动段。", 14, muted)
             }
             1 -> {
@@ -103,14 +112,14 @@ private fun MobileApp(scenario: Scenario) {
                         Label("${i + 1}   $title   $duration")
                     }
                 }
-                Command("重发 e05，检查回执") { sample = replay.redeliverHome() }
+                Command("重发 e05，检查回执") { scope.launch { sample = replay.redeliverHome() } }
             }
             3 -> {
                 Label("本地调试", 20, bold = true)
-                Label("只在内存中回放。删除后重发原事件会被丢弃。重开演示或重启页面将重置测试库。")
-                Command("删除本次合成记录") { sample = replay.delete() }
-                Command("模拟重放旧事件") { sample = replay.load() }
-                Command("重开本地演示") { sample = replay.reset() }
+                Label("事件已写入本地数据库。删除后重发原事件会被丢弃。重开演示将清空测试库。")
+                Command("删除本次合成记录") { scope.launch { sample = replay.delete() } }
+                Command("模拟重放旧事件") { scope.launch { sample = replay.load() } }
+                Command("重开本地演示") { scope.launch { sample = replay.reset() } }
             }
         }
         sample.lastAck?.let { ack ->
