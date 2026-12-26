@@ -19,30 +19,52 @@ class RoomStore(
     override suspend fun send(envelope: Envelope): Ack = receive(envelope)
 
     override suspend fun receive(e: Envelope): Ack = withContext(Dispatchers.IO) {
+        db.runInTransaction<Ack> { accept(e) }
+    }
+
+    // A single tap commits the entire fixture or rolls back, even after a late conflict.
+    override suspend fun importDemo(stream: List<Envelope>): Ack = withContext(Dispatchers.IO) {
+        require(stream == scenario.stream)
+        try {
+            db.runInTransaction<Ack> {
+                if (db.control().get(scenario.sessionId)?.deleted == true)
+                    return@runInTransaction ack(stream.last(), Status.DISCARDED)
+                stream.forEach { event ->
+                    val receipt = accept(event)
+                    if (receipt.status != Status.COMMITTED) throw Rejected(receipt)
+                }
+                ack(stream.last(), Status.COMMITTED)
+            }
+        } catch (failure: Rejected) {
+            failure.ack
+        }
+    }
+
+    private class Rejected(val ack: Ack) : RuntimeException()
+
+    private fun accept(e: Envelope): Ack {
         val id = e.event.sessionId
         val seq = e.event.seq
-        if (e.pairEpoch != 1 || e.consentRev != 2) return@withContext ack(e, Status.DISCARDED)
+        if (e.pairEpoch != 1 || e.consentRev != 2) return ack(e, Status.DISCARDED)
         val canonical = Contract.decode(Contract.encode(e))
         // This database accepts only the verified demo stream, including out-of-order retries.
-        if (scenario.stream.getOrNull(seq - 1) != canonical) return@withContext ack(e, Status.CONFLICT)
-        db.runInTransaction<Ack> {
-            val control = db.control().get(id)
-            if (control?.deleted == true) return@runInTransaction ack(e, Status.DISCARDED)
-            if (control != null &&
-                (e.pairEpoch != control.pairEpoch || e.consentRev != control.consentRev)
-            ) return@runInTransaction ack(e, Status.DISCARDED)
+        if (scenario.stream.getOrNull(seq - 1) != canonical) return ack(e, Status.CONFLICT)
+        val control = db.control().get(id)
+        if (control?.deleted == true) return ack(e, Status.DISCARDED)
+        if (control != null &&
+            (e.pairEpoch != control.pairEpoch || e.consentRev != control.consentRev)
+        ) return ack(e, Status.DISCARDED)
 
-            val existing = db.events().find(e.eventId)
-            if (existing != null && Contract.decode(existing.body) != canonical)
-                return@runInTransaction ack(e, Status.CONFLICT)
-            if (existing == null) {
-                val row = StoredEvent(e.eventId, id, seq, e.rev, Contract.encode(canonical))
-                if (db.events().insert(row) == -1L) return@runInTransaction ack(e, Status.CONFLICT)
-                db.control().upsert(StoredControl(id, e.pairEpoch, e.consentRev, deleted = false))
-            }
-            val through = contiguousSeq(db.events().stream(id).map { it.seq })
-            ack(e, if (seq <= through) Status.COMMITTED else Status.GAP)
+        val existing = db.events().find(e.eventId)
+        if (existing != null && Contract.decode(existing.body) != canonical)
+            return ack(e, Status.CONFLICT)
+        if (existing == null) {
+            val row = StoredEvent(e.eventId, id, seq, e.rev, Contract.encode(canonical))
+            if (db.events().insert(row) == -1L) return ack(e, Status.CONFLICT)
+            db.control().upsert(StoredControl(id, e.pairEpoch, e.consentRev, deleted = false))
         }
+        val through = contiguousSeq(db.events().stream(id).map { it.seq })
+        return ack(e, if (seq <= through) Status.COMMITTED else Status.GAP)
     }
 
     /** 已入库且无缺口的连续前缀（与 FakeTransport.events 语义一致）。 */

@@ -9,7 +9,7 @@ android {
         applicationId = libs.versions.appId.get()
         minSdk = 30
         targetSdk = libs.versions.sdk.get().toInteger()
-        versionCode = 2
+        versionCode = 3
         versionName = libs.versions.appVersion.get()
     }
     buildFeatures { compose = true }

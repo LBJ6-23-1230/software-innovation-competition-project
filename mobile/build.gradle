@@ -11,7 +11,7 @@ android {
         minSdk = 26
         testInstrumentationRunner = "cn.songyixia.mobile.StorageCheck"
         targetSdk = libs.versions.sdk.get().toInteger()
-        versionCode = 2
+        versionCode = 3
         versionName = libs.versions.appVersion.get()
     }
     sourceSets.test.resources.srcDir(rootProject.file('contracts/v1'))

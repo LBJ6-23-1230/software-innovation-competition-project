@@ -9,6 +9,7 @@ internal class TestStore : ReplayStore {
     private var peer = FakeTransport()
     private var deleted = false
     override suspend fun receive(e: Envelope) = peer.receive(e)
+    override suspend fun importDemo(stream: List<Envelope>) = stream.map { peer.receive(it) }.last()
     override suspend fun contiguousEvents(id: String) = peer.events(id)
     override suspend fun isDeleted(id: String) = deleted
     override suspend fun delete(id: String) { peer.delete(id); deleted = true }
@@ -36,5 +37,15 @@ class ReplayTest {
         assertEquals(0, replay.redeliverHome().count)
         replay.reset()
         assertEquals(1, replay.next().count)
+    }
+
+    @Test fun noticesUseActualCountsAndNeverClaimSuccessAfterDeletion() = runBlocking {
+        val first = replay.load()
+        assertEquals("回放完成，共 7 条事件", first.importNotice(0, 7))
+        assertEquals("已检查，仍为 7 条事件，没有重复记录", replay.load().importNotice(7, 7))
+        assertTrue(first.copy(count = 3).importNotice(3, 7).contains("未完成"))
+        assertTrue(first.copy(lastAck = Ack("e01", 1, Status.CONFLICT)).importNotice(7, 7).contains("冲突"))
+        replay.delete()
+        assertTrue(replay.load().importNotice(7, 7).contains("丢弃"))
     }
 }

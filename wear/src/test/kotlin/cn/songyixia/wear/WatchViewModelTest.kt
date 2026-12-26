@@ -59,6 +59,7 @@ class WatchViewModelTest {
         elapsed += 30_000
         val v2 = vm(store)
         assertTrue(v2.hasSession)
+        assertTrue(v2.shouldResumeTimer)
         assertEquals(deadlineBefore, v2.state!!.deadlineMs)
         assertEquals("07:30", v2.page().time)
         assertEquals(1, v2.pendingCount)
@@ -126,5 +127,72 @@ class WatchViewModelTest {
         actions.last().run()
         assertEquals(Phase.OUTBOUND, v.state!!.phase)
         assertFalse(v.commands().any { "安静" in it.label })
+    }
+
+    @Test fun completedBreakSurvivesRebootAndWallClockCorrection() {
+        val store = FakeStore()
+        val v = vm(store)
+        v.startSession()
+        v.dispatch(Action.Walk)
+        elapsed += 32000
+        v.dispatch(Action.Home)
+        v.dispatch(Action.StartRest(180))
+        elapsed += 18000
+        v.dispatch(Action.End)
+        v.openFeedback()
+        v.answerFeedback(null)
+        v.answerFeedback(true)
+        val result = v.state!!
+        boot = "boot-2"
+        elapsed = 10
+        wall -= 7200000
+        val restored = vm(store)
+        assertTrue(restored.feedbackSaved)
+        assertFalse(restored.shouldResumeTimer)
+        assertEquals(result, restored.state)
+        assertEquals(Phase.FINISHED, restored.state!!.phase)
+        assertEquals(true, restored.willing)
+        assertEquals(v.page(), restored.page())
+        assertEquals(cn.songyixia.sync.BreakSummary.from(result),
+            cn.songyixia.sync.BreakSummary.from(restored.state!!))
+        restored.reset()
+        assertFalse(vm(store).hasSession)
+    }
+
+    @Test fun clockJumpCannotResumeAnActiveBreak() {
+        val store = FakeStore()
+        vm(store).startSession()
+        wall -= 300000
+        assertFalse(vm(store).hasSession)
+    }
+
+    @Test fun skippedFeedbackIsSavedAndCancelledEditDoesNotReplaceIt() {
+        val store = FakeStore()
+        val v = vm(store)
+        v.startSession()
+        v.dispatch(Action.StartRest(20))
+        v.dispatch(Action.End)
+        v.openFeedback()
+        v.answerFeedback(null)
+        v.answerFeedback(null)
+        val dto = SnapshotDto.from(store.snapshot!!)
+        store.snapshot = snapshotCodec.fromJson(snapshotCodec.toJson(dto), SnapshotDto::class.java).toSnapshot()
+        val restored = vm(store)
+        assertTrue(restored.feedbackSaved)
+        restored.openFeedback()
+        restored.answerFeedback(true)
+        restored.cancelFeedback()
+        assertNull(restored.relaxed)
+        assertEquals(WatchViewModel.Screen.STATE, restored.screen)
+        assertNull(vm(store).relaxed)
+    }
+
+    @Test fun legacyFinishedSnapshotInfersAnAnsweredQuestion() {
+        val dto = SnapshotDto.from(Snapshot(cn.songyixia.core.Demo.states.last(),
+            cn.songyixia.core.ClockAnchor(wall, elapsed, boot), emptyList(), null, false))
+        dto.feedbackSaved = null
+        assertTrue(dto.toSnapshot().feedbackSaved)
+        dto.willing = null
+        assertFalse(dto.toSnapshot().feedbackSaved)
     }
 }

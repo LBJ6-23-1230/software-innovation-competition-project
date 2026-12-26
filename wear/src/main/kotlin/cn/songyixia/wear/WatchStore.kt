@@ -18,7 +18,8 @@ data class Snapshot(
     val anchor: ClockAnchor,
     val outbox: List<DomainEvent>,
     val relaxed: Boolean?,
-    val willing: Boolean?
+    val willing: Boolean?,
+    val feedbackSaved: Boolean = relaxed != null || willing != null
 )
 
 interface WatchStore {
@@ -99,6 +100,7 @@ class SnapshotDto {
     // feedback
     var relaxed: Boolean? = null
     var willing: Boolean? = null
+    var feedbackSaved: Boolean? = null
 
     fun toSnapshot(): Snapshot {
         val route = if (hasRoute) cn.songyixia.core.RouteCosts(
@@ -137,7 +139,8 @@ class SnapshotDto {
             anchor = ClockAnchor(anchorWallMs, anchorElapsedMs, anchorBootId),
             outbox = outbox.map { it.toEvent() },
             relaxed = relaxed,
-            willing = willing
+            willing = willing,
+            feedbackSaved = feedbackSaved ?: (relaxed != null || willing != null)
         )
     }
 
@@ -191,6 +194,7 @@ class SnapshotDto {
             }.toMutableList()
             relaxed = s.relaxed
             willing = s.willing
+            feedbackSaved = s.feedbackSaved
         }
     }
 }

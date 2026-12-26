@@ -37,6 +37,12 @@ class StorageCheck : Instrumentation() {
         try {
             open().withDatabase { db ->
                 val store = RoomStore(db, demo)
+                // A conflicting later sequence must not leave earlier events committed.
+                val last = demo.stream.last()
+                db.events().insert(StoredEvent("other", demo.sessionId, last.event.seq, 1, Contract.encode(last)))
+                check(store.importDemo(demo.stream).status == Status.CONFLICT)
+                check(db.events().stream(demo.sessionId).single().eventId == "other")
+                store.reset()
                 val first = demo.stream.first()
                 check(store.receive(first.copy(consentRev = 1)).status == Status.DISCARDED)
                 repeat(2) { check(store.receive(demo.stream[1]).status == Status.GAP) }

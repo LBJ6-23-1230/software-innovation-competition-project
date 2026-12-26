@@ -105,7 +105,6 @@ private enum class Screen { HOME, LENGTH, LIVE, DEMO, WALK, INTRO }
 
 @Composable
 fun WatchApp(scenario: Scenario) {
-    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     var duration by rememberSaveable { mutableIntStateOf(60) }
     var started by rememberSaveable { mutableLongStateOf(0L) }
@@ -116,9 +115,11 @@ fun WatchApp(scenario: Scenario) {
         WatchViewModel(System::currentTimeMillis, SystemClock::elapsedRealtime,
             { if (boot < 0) "" else boot.toString() }, PrefsWatchStore(context))
     }
+    var screen by rememberSaveable {
+        mutableStateOf(if (vm.shouldResumeTimer) Screen.WALK else Screen.HOME)
+    }
     LaunchedEffect(vm) {
-        if (vm.hasSession && screen != Screen.LIVE && screen != Screen.LENGTH) screen = Screen.WALK
-        else if (screen == Screen.WALK) screen = Screen.HOME
+        if (screen == Screen.WALK && !vm.hasSession) screen = Screen.HOME
     }
     var sessionBoot by rememberSaveable { mutableIntStateOf(-1) }
     var lastTap by remember { mutableLongStateOf(-1000L) }
@@ -260,7 +261,6 @@ private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () 
     var sending by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf<Status?>(null) }
     var clear by remember { mutableStateOf(false) }
-    var feedbackSaved by remember { mutableStateOf(false) }
     val state = vm.state ?: return
     val finished = state.phase == Phase.FINISHED
     LaunchedEffect(finished) {
@@ -275,10 +275,17 @@ private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () 
         Recommendation.RETURN_NOW, Recommendation.AWAIT_CONFIRMATION)) sun else mint
     val end = state.restUntilMs ?: state.deadlineMs
     val start = if (state.restUntilMs != null) state.segments.last().startMs else state.startMs
-    Orbit(if (finished) 1f else (end - time).toFloat() / (end - start).coerceAtLeast(1L), accent)
+    if (!finished || !compact()) {
+        Orbit(if (finished) 1f else (end - time).toFloat() / (end - start).coerceAtLeast(1L), accent)
+    }
     fun tap(action: () -> Unit) = once {
         action()
         now = vm.nowMs
+        revision++
+    }
+    BackHandler(enabled = clear || vm.screen == WatchViewModel.Screen.FEEDBACK) {
+        clear = false
+        vm.cancelFeedback()
         revision++
     }
     Face(revision) {
@@ -292,31 +299,28 @@ private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () 
             vm.screen == WatchViewModel.Screen.FEEDBACK -> {
                 Line(if (vm.feedbackQuestion == 1) "这次更轻松吗？" else "还愿意再来吗？", 15, mint, true)
                 Line("仅保存在手表", 11, mist)
-                listOf("是" to true, "没有" to false, "跳过" to null).forEach { (label, choice) ->
-                    Pill(label, panel) { tap {
-                        vm.answerFeedback(choice)
-                        feedbackSaved = vm.feedbackQuestion == 0
-                    } }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    RoundAction("是", mint) { tap { vm.answerFeedback(true) } }
+                    RoundAction("没有", panel) { tap { vm.answerFeedback(false) } }
                 }
+                Pill("跳过", panel) { tap { vm.answerFeedback(null) } }
             }
-            else -> {
-                Line(page.title, if (compact()) 14 else 17, accent, true)
-                Line(page.time, if (finished) 19 else 28, Color.White, true)
-                Line(page.description, 11, mist)
-                if (finished && state.segments.isNotEmpty()) {
-                    val summary = remember(state) { runCatching { BreakSummary.from(state) }.getOrNull() }
-                    if (summary != null) {
-                        Line("散步 ${summary.walkSec} 秒 · 静休 ${summary.quietSec} 秒", 11, mist)
-                        Line(when {
-                            sending -> "正在发送…"
-                            receipt == Status.COMMITTED -> "手机已保存"
-                            receipt == Status.DISCARDED -> "手机已删除此记录"
-                            receipt == Status.CONFLICT -> "记录冲突，未覆盖"
-                            receipt == Status.OFFLINE -> "未获回执，可重试"
-                            else -> "仅发送时长和结束状态"
-                        }, 12, sun)
+            finished -> {
+                val summary = remember(state) { runCatching { BreakSummary.from(state) }.getOrNull() }
+                Line(page.title, if (compact()) 14 else 16, mint, true)
+                if (summary != null) {
+                    Line("散步 ${summary.walkSec} 秒 · 静休 ${summary.quietSec} 秒", 12)
+                    Line(when {
+                        sending -> "正在发送…"
+                        receipt == Status.COMMITTED -> "手机已保存"
+                        receipt == Status.DISCARDED -> "手机已删除此记录"
+                        receipt == Status.CONFLICT -> "记录冲突，未覆盖"
+                        receipt == Status.OFFLINE -> "未获回执，可重试"
+                        else -> "仅发送时长和结束状态"
+                    }, 11, sun)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (!sending && (receipt == null || receipt == Status.OFFLINE)) {
-                            Pill("发送到手机") { once {
+                            RoundAction("发送到手机", mint) { once {
                                 sending = true
                                 scope.launch {
                                     try { receipt = WearTransport(context).send(summary) }
@@ -324,19 +328,42 @@ private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () 
                                 }
                             } }
                         }
+                        RoundAction(if (vm.feedbackSaved) "修改反馈" else "填写反馈", panel) {
+                            tap { vm.openFeedback() }
+                        }
                     }
+                } else {
+                    Line(if (state.segments.isEmpty()) "未开始休息" else "时长异常，无法发送", 12, mist)
                 }
-                if (!sending) {
-                    if (feedbackSaved) Line("反馈已保存在手表", 11, mint)
-                    vm.commands().forEachIndexed { i, command ->
-                        Pill(command.label, if (i == 0 && !finished) accent else panel) { tap(command.run) }
-                    }
-                    if (finished) {
-                        Pill("清除本轮", panel) { tap { clear = true } }
-                        Pill("回到首页", panel) { once(home) }
-                    }
+                if (compact() && vm.feedbackSaved) {
+                    Line("反馈已存 · ${page.time}", 10, mint)
+                } else {
+                    if (vm.feedbackSaved) Line("反馈已保存在手表", 11, mint)
+                    Line(page.time, 12, mist)
+                }
+                Pill("回到首页", panel) { once(home) }
+                if (!sending) Pill("清除本轮", panel) { tap { clear = true } }
+            }
+            else -> {
+                Line(page.title, if (compact()) 14 else 17, accent, true)
+                Line(page.time, 28, Color.White, true)
+                Line(page.description, 11, mist)
+                vm.commands().forEachIndexed { i, command ->
+                    Pill(command.label, if (i == 0) accent else panel) { tap(command.run) }
                 }
             }
         }
+    }
+}
+
+/** Place both primary actions on the widest line of the round display. */
+@Composable
+private fun RowScope.RoundAction(label: String, color: Color, onTap: () -> Unit) {
+    val shortSend = compact() && label == "发送到手机"
+    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(color)
+        .then(if (shortSend) Modifier.semantics { contentDescription = label } else Modifier)
+        .clickable(role = Role.Button, onClick = onTap).padding(3.dp),
+        contentAlignment = Alignment.Center) {
+        Line(if (shortSend) "发到手机" else label, if (compact()) 12 else 13, if (color == mint) night else Color.White, true)
     }
 }

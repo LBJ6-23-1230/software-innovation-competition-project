@@ -24,6 +24,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -126,16 +130,28 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var lastTap by remember { mutableLongStateOf(-1000L) }
-    fun show(block: suspend () -> Snapshot) {
+    var notice by remember { mutableStateOf<String?>(null) }
+    var noticeId by remember { mutableIntStateOf(0) }
+    LaunchedEffect(noticeId, tab) {
+        if (tab == 0 && notice != null) delay(4200)
+        notice = null
+    }
+    fun show(announce: Boolean = false, block: suspend () -> Snapshot) {
         if (busy) return
         busy = true
         scope.launch {
             try {
+                val previous = sample.count
                 sample = block()
+                if (announce && tab == 0) {
+                    notice = sample.importNotice(previous, scenario.stream.size)
+                    noticeId++
+                } else notice = null
                 failed = false
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
+                notice = null
                 failed = true
             } finally {
                 busy = false
@@ -187,7 +203,7 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                                 lastTap = time
                                 show { replay.next() }
                             }
-                        }, full = { show { replay.load() } }, review = { tab = 2 },
+                        }, full = { show(announce = true) { replay.load() } }, review = { tab = 2 },
                             routes = { tab = 1 }, reset = { reset() })
                         1 -> Routes(scenario.frame(2))
                         2 -> {
@@ -208,6 +224,11 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                     }
                 }
             }
+        }
+        if (tab == 0) notice?.let { message ->
+            Label(message, Modifier.widthIn(max = 600.dp).fillMaxWidth().background(pine)
+                .semantics { liveRegion = LiveRegionMode.Polite }.padding(16.dp, 12.dp),
+                size = 14, color = Color.White, bold = true)
         }
         Navigation(tab) { tab = it }
     }

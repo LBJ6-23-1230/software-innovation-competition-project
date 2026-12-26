@@ -5,7 +5,7 @@ ksp = "2.3.5"
 room = "2.8.4"
 sdk = "36"
 appId = "cn.songyixia.app"
-appVersion = "0.2.0"
+appVersion = "0.2.1"
 
 [libraries]
 coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.8.1" }

@@ -22,6 +22,9 @@ class WatchViewModel(
         private set
     var willing: Boolean? = null
         private set
+    var feedbackSaved = false
+        private set
+    private var draftRelaxed: Boolean? = null
     private var outbox: MutableList<DomainEvent> = mutableListOf()
 
     enum class Screen { STATE, FEEDBACK }
@@ -32,9 +35,11 @@ class WatchViewModel(
 
     val hasSession: Boolean get() = controller != null
     val state: SessionState? get() = controller?.state
+    val shouldResumeTimer: Boolean get() = hasSession && state?.phase != Phase.FINISHED
     val pendingCount: Int get() = outbox.size
     private var anchor: ClockAnchor? = null
-    val nowMs: Long get() = anchor?.let { it.wallMs + (elapsedClock() - it.elapsedMs).coerceAtLeast(0) } ?: wallClock()
+    val nowMs: Long get() = state?.takeIf { it.phase == Phase.FINISHED }?.lastMs
+        ?: anchor?.let { it.wallMs + (elapsedClock() - it.elapsedMs).coerceAtLeast(0) } ?: wallClock()
 
     init {
         restore()
@@ -42,12 +47,12 @@ class WatchViewModel(
 
     // ---- lifecycle ----
 
-    /** Restore a persisted session if the clock anchor still validates (B3: 重开截止不变). */
+    /** Only a running session depends on the old boot and monotonic clock. */
     fun restore() {
         val snap = store.load() ?: return
         val now = wallClock()
         val projected = snap.anchor.restore(now, elapsedClock(), bootId())
-        if (projected == null) {
+        if (snap.state.phase != Phase.FINISHED && projected == null) {
             // Rebooted or the wall clock jumped: discard rather than trust a stale deadline.
             store.clear()
             return
@@ -57,6 +62,7 @@ class WatchViewModel(
         outbox = snap.outbox.toMutableList()
         relaxed = snap.relaxed
         willing = snap.willing
+        feedbackSaved = snap.feedbackSaved
         screen = Screen.STATE
     }
 
@@ -76,6 +82,8 @@ class WatchViewModel(
         outbox = mutableListOf()
         relaxed = null
         willing = null
+        feedbackSaved = false
+        draftRelaxed = null
         screen = Screen.STATE
         controller = newController(state)
         persist(state, outbox.toList())
@@ -87,6 +95,8 @@ class WatchViewModel(
         outbox = mutableListOf()
         relaxed = null
         willing = null
+        feedbackSaved = false
+        draftRelaxed = null
         screen = Screen.STATE
         feedbackQuestion = 0
         store.clear()
@@ -102,6 +112,7 @@ class WatchViewModel(
     fun openFeedback() {
         if (controller?.state?.phase == Phase.FINISHED) {
             screen = Screen.FEEDBACK
+            draftRelaxed = null
             feedbackQuestion = 1
         }
     }
@@ -109,14 +120,22 @@ class WatchViewModel(
     fun answerFeedback(value: Boolean?) {
         if (screen != Screen.FEEDBACK) return
         when (feedbackQuestion) {
-            1 -> { relaxed = value; feedbackQuestion = 2 }
+            1 -> { draftRelaxed = value; feedbackQuestion = 2 }
             2 -> {
+                relaxed = draftRelaxed
                 willing = value
+                feedbackSaved = true
                 feedbackQuestion = 0
                 screen = Screen.STATE
                 controller?.state?.let { persist(it, outbox.toList()) }
             }
         }
+    }
+
+    fun cancelFeedback() {
+        feedbackQuestion = 0
+        draftRelaxed = null
+        screen = Screen.STATE
     }
 
     // ---- presentation ----
@@ -177,6 +196,6 @@ class WatchViewModel(
         })
 
     private fun persist(state: SessionState, outboxList: List<DomainEvent>) {
-        store.save(Snapshot(state, checkNotNull(anchor), outboxList, relaxed, willing))
+        store.save(Snapshot(state, checkNotNull(anchor), outboxList, relaxed, willing, feedbackSaved))
     }
 }

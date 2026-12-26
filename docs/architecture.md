@@ -22,7 +22,7 @@ Gradle 根工程 QingHeXinBan，显示名「青禾心伴」。wear 的「原地�
 
 ## 0.2 课间计时与回顾
 
-- 手表为单轮课间计时生成随机 UUID。使用开机计数和 elapsedRealtime 恢复单调时钟，进程重启后核对锚点。重启设备或时间漂移超限时不沿用旧计时。待发事件和反馈仅保存在手表快照。
+- 手表为单轮课间计时生成随机 UUID。使用开机计数和 elapsedRealtime 恢复单调时钟，进程重启后核对锚点。重启设备或时间漂移超限时不沿用进行中的旧计时。已结束轮次固定使用 lastMs，恢复结果时无需沿用旧计时锚点。反馈在第二题完成后一起保存，两题均跳过也会标记已保存。旧快照缺少标志时根据非空回答推断。待发事件和反馈仅保存在手表快照。
 - 使用 [Wear OS RPC](https://developers.google.com/android/reference/com/google/android/gms/wearable/MessageClient.RpcService) 发送结束摘要。手机声明 qinghe_review_v2 能力，手表只在唯一可达节点上发起请求，8 秒未收到有效回执可手动重试。服务端提交成功才返回 COMMITTED。该流程不依赖手机页面处于前台。
 - /v2/break-summary 采用 UTF-8 编码，字段为 UUID、散步秒数、静休秒数和结束枚举，以竖线分隔。时长是用户操作之间的时间，包含等候与等待确认。接收端不接受额外字段或超过一天的合计时长。回执为同一 UUID 和状态，以竖线分隔。同 ID 异内容返回 CONFLICT，删除后重发返回 DISCARDED。
 - reviews.db 保存手表摘要，songyixia.db 只处理经过 Scenario 校验的 v1 合成事件。重置合成数据不影响手表摘要。静休计时、反馈与事件原文均不会自动上传。
