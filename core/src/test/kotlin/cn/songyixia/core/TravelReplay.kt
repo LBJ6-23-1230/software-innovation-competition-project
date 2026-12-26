@@ -53,13 +53,17 @@ object TravelReplay {
 
     fun summary(predictions: List<Prediction>): String = buildString {
         require(predictions.isNotEmpty()) { "No comparable observations" }
-        appendLine("owner,version,from,to,count,cold,fixedMAE,personalMAE,fixedUnder,personalUnder")
+        appendLine("owner,version,from,to,count,cold,fixedMAE,personalMAE,fixedUnder,personalUnder," +
+            "fixedMaxUnderSec,personalMaxUnderSec")
         fun line(key: String, group: List<Prediction>) {
             val fixed = group.map { it.row.fixed - it.actual }
             val personal = group.map { it.estimate.seconds - it.actual }
             fun mae(errors: List<Int>) = String.format(Locale.ROOT, "%.2f", errors.map { abs(it) }.average())
+            // Signed errors are prediction minus net travel time. Overestimates contribute zero.
+            fun maxUnder(errors: List<Int>) = errors.maxOf { (-it).coerceAtLeast(0) }
             appendLine(listOf(key, group.size, group.count { it.estimate.samples == 0 },
-                mae(fixed), mae(personal), fixed.count { it < 0 }, personal.count { it < 0 }).joinToString(","))
+                mae(fixed), mae(personal), fixed.count { it < 0 }, personal.count { it < 0 },
+                maxUnder(fixed), maxUnder(personal)).joinToString(","))
         }
         predictions.groupBy {
             val leg = it.row.observation.leg

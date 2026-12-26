@@ -58,6 +58,6 @@ class IntegrationTest {
     @Test fun t09SyntheticComparisonIsReproducible() {
         val rows = javaClass.getResourceAsStream("/trips.csv")!!.bufferedReader().use { it.readLines() }
         val summary = TravelReplay.summary(TravelReplay.replay(TravelReplay.parse(rows)))
-        assertEquals("ALL,,,,15,3,18.80,17.93,9,10", summary.trim().lines().last())
+        assertEquals("ALL,,,,15,3,18.80,17.93,9,10,50,50", summary.trim().lines().last())
     }
 }
