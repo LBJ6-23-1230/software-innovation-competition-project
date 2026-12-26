@@ -27,9 +27,23 @@ Gradle 根工程 QingHeXinBan，显示名「青禾心伴」。wear 的「原地�
 - /v2/break-summary 采用 UTF-8 编码，字段为 UUID、散步秒数、静休秒数和结束枚举，以竖线分隔。时长是用户操作之间的时间，包含等候与等待确认。接收端不接受额外字段或超过一天的合计时长。回执为同一 UUID 和状态，以竖线分隔。同 ID 异内容返回 CONFLICT，删除后重发返回 DISCARDED。
 - reviews.db 保存手表摘要，songyixia.db 只处理经过 Scenario 校验的 v1 合成事件。重置合成数据不影响手表摘要。静休计时、反馈与事件原文均不会自动上传。
 
+## A1 共享课间预算
+
+[BreakPlan](../core/src/main/kotlin/cn/songyixia/core/BreakPlan.kt) 的两个输入均为秒。总空档可选 300、600、900，预留可选 0、60、120。其他值会抛出 `IllegalArgumentException`。[单测](../core/src/test/kotlin/cn/songyixia/core/BreakPlanTest.kt) 覆盖九种组合和截止时间边界。
+
+```kotlin
+import cn.songyixia.core.BreakPlan
+
+val plan = BreakPlan(totalSec = 600, reserveSec = 120)
+// 预览显示 plan.netSec（480 秒）。用户点开始时再调用手表端入口。
+vm.startSession(budgetSec = plan.netSec, reserveSec = plan.reserveSec)
+```
+
+`netSec` 已扣除预留。手表的 `startSession` 接收净时长，不能再扣一次。直接创建会话时，传入实际开始的毫秒时间戳计算 `plan.deadlineMs(startMs)`，溢出会抛出 `ArithmeticException`。恢复会话时沿用已保存的截止时间。
+
 ## 接真实客户端
 
-1. 总空档用 BudgetPolicy.before，净时间用 net。创建 SessionState 时写入唯一会话号、原截止和当前截止。未验证路线传 null。当前路线结构支持中途地标和可选远端地标。
+1. 预设课间用 BreakPlan。已知下节课开始时间时用 BudgetPolicy.before，已知净时长时用 BudgetPolicy.net。创建 SessionState 时写入唯一会话号、原截止和当前截止。未验证路线传 null。当前路线结构支持中途地标和可选远端地标。
 2. 固定样例可以调用 decide(state, nowMs)。正式页面调用同一控制器的 preview 与 dispatch。点击时传渲染时的 version，SessionController.dispatch 从 Clock 获取实际时刻。过期按钮和非法跳转返回错误。表端实现 SessionStore.commit，在同一事务比较版本、写快照与待发事件，异常时内存状态不推进。
 3. 到时仅待确认，Home 才表示回座。ClockAnchor.restore 只在同次启动且墙钟偏差不超过 5 秒时复用，否则提示核对。开机标识与提醒取消由客户端实现。
 4. sync 封装事件。手机先核对配对、删除、授权，再按序入库。实际 ACK 必须在事件、活动段和回顾投影全部提交后返回。待确认项重试不换 ID。
