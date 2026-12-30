@@ -37,10 +37,15 @@ import cn.songyixia.sync.*
 import cn.songyixia.mobile.data.EventDatabase
 import cn.songyixia.mobile.data.RoomStore
 import cn.songyixia.mobile.data.ReviewDatabase
+import cn.songyixia.mobile.data.ReviewRow
+import cn.songyixia.mobile.data.ReviewStats
+import cn.songyixia.mobile.data.reviewStats
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -70,6 +75,11 @@ private fun stamp(ms: Long): String {
         else demoTime.format(instant) + String.format(Locale.ROOT, ":%02d", instant.epochSecond % 60L)
 }
 private fun clock(seconds: Int) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+private fun span(seconds: Long): String = when {
+    seconds < 60L -> "$seconds 秒"
+    seconds % 60L == 0L -> "${seconds / 60L} 分钟"
+    else -> "${seconds / 60L} 分 ${seconds % 60L} 秒"
+}
 private val tabs = listOf("今天", "路线", "回顾", "设置")
 private val icons = listOf(Symbol.SUN, Symbol.PATH, Symbol.HISTORY, Symbol.SETTINGS)
 
@@ -123,6 +133,13 @@ private fun Navigation(tab: Int, select: (Int) -> Unit) {
 @Composable
 private fun MobileApp(scenario: Scenario, store: RoomStore) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current.applicationContext
+    val reviewDao = remember(context) { ReviewDatabase.get(context).reviews() }
+    val rows by reviewDao.active().collectAsState(initial = emptyList())
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember { LocalDate.now(zone) }
+    val stats = remember(rows, today, zone) { reviewStats(rows, today, zone) }
+    val latestMs = rows.maxOfOrNull { it.receivedMs }
     val replay = remember(store) { Replay(scenario, store) }
     val scope = rememberCoroutineScope()
     var sample by remember { mutableStateOf(Snapshot(0, Demo.start, null, false)) }
@@ -197,17 +214,23 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                                 Label("旧事件不会恢复这条记录。可以重新开始一轮演示。", color = muted)
                                 Command("重开演示", true) { reset() }
                             }
-                        } else Today(sample, scenario.stream.size, advance = {
-                            val time = SystemClock.elapsedRealtime()
-                            if (sample.count == n && time - lastTap >= 350) {
-                                lastTap = time
-                                show { replay.next() }
-                            }
-                        }, full = { show(announce = true) { replay.load() } }, review = { tab = 2 },
-                            routes = { tab = 1 }, reset = { reset() })
+                        } else {
+                            TodaySummary(stats, latestMs) { tab = 2 }
+                            Label("课间演示 · 合成数据", size = 13, color = muted)
+                            Today(sample, scenario.stream.size, advance = {
+                                val time = SystemClock.elapsedRealtime()
+                                if (sample.count == n && time - lastTap >= 350) {
+                                    lastTap = time
+                                    show { replay.next() }
+                                }
+                            }, full = { show(announce = true) { replay.load() } }, review = { tab = 2 },
+                                routes = { tab = 1 }, reset = { reset() })
+                        }
                         1 -> Routes(scenario.frame(2))
                         2 -> {
-                            WatchHistory()
+                            WeekSummary(stats)
+                            WatchHistory(rows)
+                            Label("课间演示 · 合成数据", size = 13, color = muted)
                             Review(sample, { tab = 0 }, { show { replay.redeliverHome() } })
                         }
                         3 -> Settings(sample, { show { replay.delete() } }, { show { replay.load() } }, { reset() })
@@ -231,6 +254,52 @@ private fun MobileApp(scenario: Scenario, store: RoomStore) {
                 size = 14, color = Color.White, bold = true)
         }
         Navigation(tab) { tab = it }
+    }
+}
+
+@Composable
+private fun TodaySummary(stats: ReviewStats, latestMs: Long?, onReview: () -> Unit) {
+    val today = stats.today
+    val format = remember { DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.systemDefault()) }
+    Panel {
+        if (today.count == 0) {
+            Label("暂无手表记录", size = 20, bold = true)
+            Label("在手表完成课间计时后，选择「发送到手机」，即可在此查看今日次数与时长。", color = muted)
+            Label("未收到记录时，不据此推断手表当前是否连接。", size = 13, color = muted)
+        } else {
+            Label("今日来自手表", size = 14, color = muted)
+            Label("${today.count} 次", size = 40, color = pine, bold = true)
+            Label("合计 ${span(today.totalSec)}", size = 16, bold = true)
+            latestMs?.let { Label("最近接收 ${format.format(Instant.ofEpochMilli(it))}", size = 13, color = muted) }
+            TextAction("查看近 7 日回顾") { onReview() }
+        }
+    }
+}
+
+@Composable
+private fun WeekSummary(stats: ReviewStats) {
+    val totalCount = stats.last7Days.sumOf { it.count }
+    val totalSec = stats.last7Days.sumOf { it.totalSec }
+    val todayDate = stats.today.date
+    Panel {
+        Label("近 7 日", size = 19, bold = true)
+        if (totalCount == 0) {
+            Label("暂无手表记录", color = muted)
+        } else {
+            Label("共 $totalCount 次 · ${span(totalSec)}", size = 15, bold = true)
+            stats.last7Days.forEach { day ->
+                val name = when (day.date) {
+                    todayDate -> "今天"
+                    todayDate.minusDays(1) -> "昨天"
+                    else -> DateTimeFormatter.ofPattern("M/d", Locale.ROOT).format(day.date)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label(name, Modifier.weight(1f), 14, muted)
+                    if (day.count == 0) Label("—", size = 14, color = muted)
+                    else Label("${day.count} 次 · ${span(day.totalSec)}", size = 14, color = teal, bold = true)
+                }
+            }
+        }
     }
 }
 
@@ -352,10 +421,9 @@ private fun Routes(court: SessionState) {
 }
 
 @Composable
-private fun WatchHistory() {
+private fun WatchHistory(rows: List<ReviewRow>) {
     val context = LocalContext.current.applicationContext
     val dao = remember(context) { ReviewDatabase.get(context).reviews() }
-    val rows by remember(dao) { dao.active() }.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -391,7 +459,6 @@ private fun WatchHistory() {
         if (failed) Label("删除失败，请重试", color = clay)
         if (rows.size > 3) TextAction(if (expanded) "收起" else "查看全部") { expanded = !expanded }
     }
-    Label("课间演示 · 合成数据", size = 14, color = muted)
 }
 
 @Composable
