@@ -70,12 +70,20 @@ class StorageCheck : Instrumentation() {
         Room.inMemoryDatabaseBuilder(ctx, ReviewDatabase::class.java).build().withDatabase { db ->
             val dao = db.reviews()
             val summary = BreakSummary.from(Demo.states.last().copy(sessionId = UUID.randomUUID().toString()))
-            repeat(2) { check(dao.accept(summary) == Status.COMMITTED) }
-            check(dao.accept(summary.copy(walkSec = 90)) == Status.CONFLICT)
+            check(dao.accept(summary) == Status.COMMITTED)
+            val firstMs = dao.active().first().single().receivedMs
+            check(dao.accept(summary) == Status.COMMITTED)                    // same ID, same content
+            check(dao.active().first().single().receivedMs == firstMs)        // re-send keeps receivedMs
+            check(dao.accept(summary.copy(walkSec = 90)) == Status.CONFLICT)  // same ID, different content
+            check(dao.active().first().single().walkSec == 410)               // conflict never overwrites
+            // Resetting the synthetic demo store must not touch real watch summaries.
+            Room.inMemoryDatabaseBuilder(ctx, EventDatabase::class.java).build().withDatabase { eventDb ->
+                RoomStore(eventDb, demo).reset()
+            }
             check(dao.active().first().single().walkSec == 410)
             dao.delete(summary.id)
             check(dao.active().first().isEmpty())
-            check(dao.accept(summary) == Status.DISCARDED)
+            check(dao.accept(summary) == Status.DISCARDED)                    // deleted summary rejected
         }
     }
 }
