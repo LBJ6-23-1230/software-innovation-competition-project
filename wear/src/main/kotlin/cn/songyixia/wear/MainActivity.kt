@@ -101,19 +101,21 @@ private fun Face(key: Any, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-private enum class Screen { HOME, LENGTH, LIVE, DEMO, WALK, INTRO }
+private enum class Screen { HOME, LENGTH, LIVE, DEMO, WALK, INTRO, PENDING }
 
 @Composable
 fun WatchApp(scenario: Scenario) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var duration by rememberSaveable { mutableIntStateOf(60) }
+    var totalSec by rememberSaveable { mutableIntStateOf(600) }
+    var reserveSec by rememberSaveable { mutableIntStateOf(120) }
     var started by rememberSaveable { mutableLongStateOf(0L) }
     val resolver = LocalContext.current.contentResolver
     val boot = remember { Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1) }
     val context = LocalContext.current.applicationContext
     val vm = remember {
         WatchViewModel(System::currentTimeMillis, SystemClock::elapsedRealtime,
-            { if (boot < 0) "" else boot.toString() }, PrefsWatchStore(context))
+            { if (boot < 0) "" else boot.toString() }, PrefsWatchStore(context), PrefsPendingSummaryStore(context))
     }
     var screen by rememberSaveable {
         mutableStateOf(if (vm.shouldResumeTimer) Screen.WALK else Screen.HOME)
@@ -149,12 +151,28 @@ fun WatchApp(scenario: Scenario) {
                     Pill("课间计时", panel) { once { screen = Screen.INTRO } }
                 }
                 Pill("课间演示", panel) { once { index = 0; screen = Screen.DEMO } }
+                if (vm.pendingSummaryCount > 0) {
+                    Pill("待发 ${vm.pendingSummaryCount} 条", panel) { once { screen = Screen.PENDING } }
+                }
             }
             Screen.INTRO -> Face(screen) {
-                Line("课间 10 分钟", 16, mint, true)
-                Line("预留 2 分钟 · 净计时 8 分钟", 12)
-                Line("示例路线，非实地导航", 11, sun)
-                Pill("开始计时") { once { vm.startSession(); screen = Screen.WALK } }
+                Line("课间多久", 15, mint, true)
+                Line("总空档", 10, mist)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Choice("5分", totalSec == 300) { totalSec = 300 }
+                    Choice("10分", totalSec == 600) { totalSec = 600 }
+                    Choice("15分", totalSec == 900) { totalSec = 900 }
+                }
+                Line("预留", 10, mist)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Choice("0分", reserveSec == 0) { reserveSec = 0 }
+                    Choice("1分", reserveSec == 60) { reserveSec = 60 }
+                    Choice("2分", reserveSec == 120) { reserveSec = 120 }
+                }
+                Line("净计时 ${(totalSec - reserveSec) / 60} 分钟 · 示例路线", 12, mint, true)
+                Pill("开始计时") { once { vm.startPlanned(BreakPlan(totalSec, reserveSec)); screen = Screen.WALK } }
                 Pill("返回", panel) { home() }
             }
             Screen.WALK -> if (vm.hasSession) TimedBreak(vm, ::once, ::home)
@@ -189,6 +207,7 @@ fun WatchApp(scenario: Scenario) {
                     Pill("回到首页") { home() }
                 }
             } else LiveRest(started, duration) { once { home() } }
+            Screen.PENDING -> PendingList(vm, ::once, ::home)
             Screen.DEMO -> {
                 val frame = scenario.frame(index)
                 val page = watchPage(frame)
@@ -342,6 +361,11 @@ private fun TimedBreak(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () 
                     Line(page.time, 12, mist)
                 }
                 Pill("回到首页", panel) { once(home) }
+                if (!sending && summary != null && receipt != Status.COMMITTED) {
+                    Pill("保存待发并开新轮", panel) { once {
+                        if (vm.saveCurrentAsPending()) home()
+                    } }
+                }
                 if (!sending) Pill("清除本轮", panel) { tap { clear = true } }
             }
             else -> {
@@ -365,5 +389,81 @@ private fun RowScope.RoundAction(label: String, color: Color, onTap: () -> Unit)
         .clickable(role = Role.Button, onClick = onTap).padding(3.dp),
         contentAlignment = Alignment.Center) {
         Line(if (shortSend) "发到手机" else label, if (compact()) 12 else 13, if (color == mint) night else Color.White, true)
+    }
+}
+
+/** A selectable preset in the INTRO screen. */
+@Composable
+private fun RowScope.Choice(label: String, active: Boolean, onTap: () -> Unit) {
+    Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(CircleShape)
+        .background(if (active) panel else night)
+        .semantics { contentDescription = if (active) "$label，已选" else label }
+        .clickable(role = Role.RadioButton, onClick = onTap),
+        contentAlignment = Alignment.Center) {
+        Line(label, 13, if (active) sun else mist, true)
+    }
+}
+
+/** 待发摘要列表：手动重发（每次一条）、按结果移除，明确放弃前二次确认。 */
+@Composable
+private fun PendingList(vm: WatchViewModel, once: (() -> Unit) -> Unit, home: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var revision by remember { mutableIntStateOf(0) }
+    var sendingId by remember { mutableStateOf<String?>(null) }
+    var receipts by remember { mutableStateOf<Map<String, Status>>(emptyMap()) }
+    var confirming by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = confirming != null) { confirming = null }
+
+    Face(revision) {
+        val summaries = vm.pendingSummaries()
+        Line("待发记录", 16, mint, true)
+        Line("手动重发 · 每次一条", 11, mist)
+        if (summaries.isEmpty()) {
+            Line("没有待发记录", 12, mist)
+        }
+        summaries.forEach { s ->
+            if (confirming == s.id) {
+                Line("放弃这条待发？", 14, sun, true)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    RoundAction("放弃", sun) { once {
+                        vm.abandonPending(s.id)
+                        confirming = null
+                        revision++
+                    } }
+                    RoundAction("取消", panel) { confirming = null }
+                }
+            } else {
+                Line("散步 ${s.walkSec} 秒 · 静休 ${s.quietSec} 秒", 12)
+                Line(receipts[s.id]?.let {
+                    when (it) {
+                        Status.COMMITTED -> "手机已保存"
+                        Status.DISCARDED -> "手机已删除此记录"
+                        Status.CONFLICT -> "记录冲突，未覆盖"
+                        Status.OFFLINE -> "未获回执，可重试"
+                        else -> null
+                    }
+                } ?: "未发送 · ${s.outcome.name}", 11, sun)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (sendingId != s.id) {
+                        RoundAction("重发", mint) { once {
+                            sendingId = s.id
+                            scope.launch {
+                                val status = WearTransport(context).send(s)
+                                receipts = receipts + (s.id to status)
+                                vm.onPendingReceipt(s.id, status)
+                                sendingId = null
+                                revision++
+                            }
+                        } }
+                        RoundAction("放弃", panel) { confirming = s.id }
+                    } else {
+                        Line("发送中…", 11, mist)
+                    }
+                }
+            }
+        }
+        Pill("返回", panel) { home() }
     }
 }
