@@ -1,6 +1,8 @@
 package cn.songyixia.wear
 
 import cn.songyixia.core.*
+import cn.songyixia.sync.BreakSummary
+import cn.songyixia.sync.Status
 
 /**
  * B3 腕上驱动：真实时钟 + 离线快照。每次点击派发一个 Action 到共享 reducer，成功后在同一
@@ -15,6 +17,7 @@ class WatchViewModel(
     private val elapsedClock: () -> Long,
     private val bootId: () -> String,
     private val store: WatchStore,
+    private val pendingStore: PendingSummaryStore,
 ) {
     var controller: SessionController? = null
         private set
@@ -87,6 +90,46 @@ class WatchViewModel(
         screen = Screen.STATE
         controller = newController(state)
         persist(state, outbox.toList())
+    }
+
+    /**
+     * v0.3.0 课间选时入口：用 BreakPlan 的净时长开一轮。
+     * [BreakPlan.netSec] 已扣除预留，直接作为 budgetSec，不能再扣一次。
+     */
+    fun startPlanned(plan: BreakPlan) {
+        startSession(budgetSec = plan.netSec, reserveSec = plan.reserveSec)
+    }
+
+    // ---- pending summaries (v0.3.0 B3) ----
+
+    /** 待发摘要列表，排除与当前已结束轮同 id 的条目（重启两处同 id 合并展示）。 */
+    fun pendingSummaries(): List<BreakSummary> {
+        val currentId = state?.takeIf { it.phase == Phase.FINISHED }?.sessionId
+        return pendingStore.load().filter { it.id != currentId }
+    }
+
+    val pendingSummaryCount: Int get() = pendingSummaries().size
+
+    /** 保存当前已结束轮为待发摘要并清空当前快照。先落盘、成功才清；写失败或已满返回 false。 */
+    fun saveCurrentAsPending(): Boolean {
+        val s = state ?: return false
+        if (s.phase != Phase.FINISHED || s.segments.isEmpty()) return false
+        val summary = runCatching { BreakSummary.from(s) }.getOrNull() ?: return false
+        if (!pendingStore.save(summary)) return false
+        reset()
+        return true
+    }
+
+    /** 明确放弃一条待发摘要。 */
+    fun abandonPending(id: String) {
+        pendingStore.remove(id)
+    }
+
+    /** 收到回执：成功或已删除移除对应待发项；冲突/离线保留可重试。 */
+    fun onPendingReceipt(id: String, status: Status) {
+        if (status == Status.COMMITTED || status == Status.DISCARDED) {
+            pendingStore.remove(id)
+        }
     }
 
     fun reset() {

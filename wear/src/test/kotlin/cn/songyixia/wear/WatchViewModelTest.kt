@@ -1,10 +1,15 @@
 package cn.songyixia.wear
 
 import cn.songyixia.core.Action
+import cn.songyixia.core.BreakPlan
+import cn.songyixia.core.Outcome
 import cn.songyixia.core.Phase
 import cn.songyixia.core.Point
+import cn.songyixia.sync.BreakSummary
+import cn.songyixia.sync.Status
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.UUID
 
 private class FakeStore : WatchStore {
     var snapshot: Snapshot? = null
@@ -18,11 +23,12 @@ class WatchViewModelTest {
     private var elapsed = 50_000L
     private var boot = "boot-1"
 
-    private fun vm(store: WatchStore) = WatchViewModel(
+    private fun vm(store: WatchStore, pending: PendingSummaryStore = FakePendingStore()) = WatchViewModel(
         wallClock = { wall },
         elapsedClock = { elapsed },
         bootId = { boot },
-        store = store
+        store = store,
+        pendingStore = pending
     )
 
     @Test fun startSessionSetsRealDeadline() {
@@ -32,6 +38,32 @@ class WatchViewModelTest {
         assertTrue(v.hasSession)
         assertEquals(wall + 480_000L, v.state!!.deadlineMs)
         assertEquals("08:00", v.page().time)
+    }
+
+    @Test fun startPlannedUsesNetDurationNotTotal() {
+        // BreakPlan(600,120) 的净时长是 480 秒，startPlanned 只按净时长建截止，不能再扣预留。
+        val v = vm(FakeStore())
+        v.startPlanned(BreakPlan(600, 120))
+        assertEquals(wall + 480_000L, v.state!!.deadlineMs)
+        assertEquals(120, v.state!!.reserveSec)
+        assertEquals("08:00", v.page().time)
+    }
+
+    @Test fun startPlannedFiveMinuteNetCannotWalk() {
+        // G1：5 分钟空档 + 2 分钟预留 → 净 180 秒，走不了示例往返，只能原地静休。
+        val v = vm(FakeStore())
+        v.startPlanned(BreakPlan(300, 120))
+        assertEquals(wall + 180_000L, v.state!!.deadlineMs)
+        val labels = v.commands().map { it.label }
+        assertTrue(labels.none { it.contains("出发") })
+        assertTrue(labels.any { it.startsWith("安静") })
+    }
+
+    @Test fun startPlannedFifteenMinuteNetIs780() {
+        val v = vm(FakeStore())
+        v.startPlanned(BreakPlan(900, 120))
+        assertEquals(wall + 780_000L, v.state!!.deadlineMs)
+        assertEquals("13:00", v.page().time)
     }
 
     @Test fun actionAdvancesAndQueuesEvent() {
@@ -194,5 +226,82 @@ class WatchViewModelTest {
         assertTrue(dto.toSnapshot().feedbackSaved)
         dto.willing = null
         assertFalse(dto.toSnapshot().feedbackSaved)
+    }
+
+    @Test fun savePendingAThenStartBRestartAndLateAckKeepsB() {
+        val store = FakeStore()
+        val pending = FakePendingStore()
+        val v = vm(store, pending)
+        v.startSession(480)
+        v.dispatch(Action.Walk)
+        elapsed += 30_000
+        v.dispatch(Action.Home)
+        v.dispatch(Action.End)
+        assertEquals(Phase.FINISHED, v.state!!.phase)
+        // 保存 A 为待发并清空当前快照
+        assertTrue(v.saveCurrentAsPending())
+        assertFalse(v.hasSession)
+        val aId = pending.load().single().id
+        // 开 B
+        v.startPlanned(BreakPlan(600, 120))
+        val bId = v.state!!.sessionId
+        // 强停重开（同次开机）
+        val v2 = vm(store, pending)
+        assertTrue(v2.hasSession)
+        assertEquals(bId, v2.state!!.sessionId)
+        assertEquals(listOf(aId), v2.pendingSummaries().map { it.id })
+        // A 回执迟到 → 只移除 A，B 的倒计时/状态不受影响
+        v2.onPendingReceipt(aId, Status.COMMITTED)
+        assertTrue(v2.pendingSummaries().isEmpty())
+        assertEquals(bId, v2.state!!.sessionId)
+        assertEquals(Phase.READY, v2.state!!.phase)
+    }
+
+    @Test fun savePendingWriteFailureStaysOnResult() {
+        val store = FakeStore()
+        val pending = FakePendingStore().apply { failWrites = true }
+        val v = vm(store, pending)
+        v.startSession(480)
+        v.dispatch(Action.Walk)
+        elapsed += 30_000
+        v.dispatch(Action.Home)
+        v.dispatch(Action.End)
+        assertFalse(v.saveCurrentAsPending())   // 写失败
+        assertTrue(v.hasSession)                // 留在结果页，未清当前轮
+        assertTrue(pending.load().isEmpty())
+    }
+
+    @Test fun savePendingFullStaysOnResult() {
+        val store = FakeStore()
+        val pending = FakePendingStore()
+        repeat(MAX_PENDING) {
+            pending.save(BreakSummary(UUID.randomUUID().toString(), 1, 1, Outcome.EXITED))
+        }
+        val v = vm(store, pending)
+        v.startSession(480)
+        v.dispatch(Action.Walk)
+        elapsed += 30_000
+        v.dispatch(Action.Home)
+        v.dispatch(Action.End)
+        assertFalse(v.saveCurrentAsPending())   // 满 5 条
+        assertTrue(v.hasSession)
+        assertEquals(MAX_PENDING, pending.load().size)
+    }
+
+    @Test fun interruptedSaveMergeOnRestart() {
+        // 进程在「已落盘待发、尚未清当前快照」之间被打断：重启后两处同 id 合并展示，不重复。
+        val store = FakeStore()
+        val pending = FakePendingStore()
+        val v = vm(store, pending)
+        v.startSession(480)
+        v.dispatch(Action.Walk)
+        elapsed += 30_000
+        v.dispatch(Action.Home)
+        v.dispatch(Action.End)
+        pending.save(BreakSummary.from(v.state!!))   // 只落盘，没 reset
+        val v2 = vm(store, pending)
+        assertTrue(v2.hasSession)                    // 当前快照 A 仍在
+        assertEquals(Phase.FINISHED, v2.state!!.phase)
+        assertTrue(v2.pendingSummaries().isEmpty())  // 待发列表排除当前 A（合并）
     }
 }
