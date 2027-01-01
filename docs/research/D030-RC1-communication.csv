@@ -1,0 +1,12 @@
+﻿提交号,通道,设备类型,轮次,应回执数,按时回执数,迟到数,缺失数,重复入库数,往返中位毫秒,结论
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G5-A1,0,0,0,0,0,,断链发送。确认离线，预期无回执。手表保留本轮，手机仍 1 条
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G5-A2,1,1,0,0,0,,待发手动重试。恢复桥接后约 69 秒首次确认双方已连接。重试前仍 1 条，重试后 2 条，队列清空
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G6-D1,1,1,0,0,0,,首次接收。手机保存，新增 1 次 50 秒
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G6-D2,1,1,0,0,0,,自然跨日后同一摘要重发。仍为原接收日，不新增
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G6-D3,1,1,0,0,0,,删除后重发。已删除回执，原记录未恢复
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G8-C1,0,0,0,0,0,,断链发送。双端已断开，预期无回执，手机保持 2 条
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G8-C2,1,1,0,0,0,,重新连通后重试。恢复桥接后约 79 秒首次确认双方已连接，手机 2→3
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G8-C3,1,1,0,0,0,,首页查看本轮重发。仍 3 条，回执已保存
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,模拟器 ADB TCP 桥接 + GMS Data Layer,Android 13 / Wear OS 4，均 API 33,G8-C4,1,1,0,0,0,,删除后再发。仍 2 条，回执已删除
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,真机蓝牙,实体手机与真表,,,,,,,,未测
+db2083070fbc566c42ae5deb1c579c6838a4fbf9,真机 Wi-Fi,实体手机与真表,,,,,,,,未测
